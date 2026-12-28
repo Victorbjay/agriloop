@@ -10,6 +10,8 @@
     "start": "next start",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
+    "migrate:profiles": "node scripts/migrate-private-profiles.mjs",
+    "test:migration": "firebase emulators:exec --only firestore --project agriloop-migration-test \"node --test tests/migrate-private-profiles.test.mjs\"",
     "test:rules": "firebase emulators:exec --only firestore --project agriloop-rules-test \"node --test tests/firestore.rules.test.mjs\""
   },
   "dependencies": {

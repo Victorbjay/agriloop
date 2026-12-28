@@ -61,6 +61,14 @@ AgriLoop turns agricultural waste into economic opportunity while promoting sust
 - Orders move through a fixed set of status changes, enforced in `firestore.rules`.
 - A critique and rebuild plan is in [docs/CRITIQUE.md](docs/CRITIQUE.md).
 
+### One-time migration of existing users
+Accounts created before the private-profile change still have contact details and NINs in their public document. Back up Firestore, deploy the new app and `firestore.rules`, then preview and apply:
+
+1. Preview, with no writes: `npm run migrate:profiles -- --project=<projectId>`
+2. Apply: `npm run migrate:profiles -- --project=<projectId> --apply`
+
+It needs `FIREBASE_SERVICE_ACCOUNT_KEY`, and `--apply` needs the same `NIN_HASH_SECRET` as the app. It does not change badges or verification status. Tests: `npm run test:migration`.
+
 ---
 ## 🧪 Testing
 

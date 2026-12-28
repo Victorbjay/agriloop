@@ -9,7 +9,7 @@ The findings below describe the code **before** the Phase 0 and Phase 1 work.
 - **Addressed:** items 1, 2, 3, 4, 5, 6, 8, 9, 11, 12, the listed build hiding, and the order-status rules. Rules are covered by 21 emulator tests (`npm run test:rules`).
 - **Partly addressed:** item 7 (escrow). Order status changes are now enforced, but holding funds, paying sellers and refunds are still not built.
 - **Still open:** real Interswitch sandbox end-to-end test, application unit and browser tests (item 10), lint warnings in older files, and all P2 items.
-- **Action needed by a human:** rotate the old Interswitch hash key (it was committed to a public repo), and move existing user documents to the new private-profile layout.
+- **Action needed by a human:** rotate the old Interswitch hash key (it was committed to a public repo), and run the migration in the README (`npm run migrate:profiles`) so existing user documents stop exposing private data.
 
 ## Verdict
 
