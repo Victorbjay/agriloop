@@ -41,17 +41,32 @@ export default function OrderDetailPage() {
 
   const { data: order, isLoading } = useDoc<Order>(orderRef);
 
+  // Each status change also stamps its timeline field. Firestore rules enforce
+  // which transitions each party may make; this UI only offers the allowed ones.
+  const timelineFieldFor: Partial<Record<OrderStatus, string>> = {
+    seller_confirmed: 'timelineConfirmedAt',
+    ready_for_pickup: 'timelineReadyAt',
+    completed: 'timelineCompletedAt',
+    cancelled: 'timelineCancelledAt',
+  };
+
   const handleUpdateStatus = (newStatus: OrderStatus) => {
     if (!orderRef || !order) return;
-    
+    const now = new Date().toISOString();
+    const timelineField = timelineFieldFor[newStatus];
+
     updateDocumentNonBlocking(orderRef, {
       status: newStatus,
-      updatedAt: new Date().toISOString(),
+      updatedAt: now,
+      ...(timelineField ? { [timelineField]: now } : {}),
+      ...(newStatus === 'disputed'
+        ? { disputeReason: 'Dispute raised from the order page. Support will contact both parties.' }
+        : {}),
     });
 
     toast({
       title: "Status Updated",
-      description: `Order status changed to ${newStatus.replace('_', ' ')}.`,
+      description: `Order status changed to ${newStatus.replace(/_/g, ' ')}.`,
     });
   };
 
@@ -233,13 +248,24 @@ export default function OrderDetailPage() {
                    Contact Support
                  </Button>
 
-                 {order.status !== 'completed' && order.status !== 'cancelled' && (
-                   <Button 
-                    variant="ghost" 
-                    className="w-full text-white/60 hover:text-white text-xs" 
+                 {order.status === 'payment_held' && (isBuyer || isSeller) && (
+                   <Button
+                    variant="ghost"
+                    className="w-full text-white/60 hover:text-white text-xs"
                     onClick={() => handleUpdateStatus('cancelled')}
                    >
                      Cancel Order
+                   </Button>
+                 )}
+
+                 {(isBuyer || isSeller) &&
+                   ['payment_held', 'seller_confirmed', 'ready_for_pickup'].includes(order.status) && (
+                   <Button
+                    variant="ghost"
+                    className="w-full text-white/60 hover:text-white text-xs"
+                    onClick={() => handleUpdateStatus('disputed')}
+                   >
+                     Raise a Dispute
                    </Button>
                  )}
                </CardContent>
@@ -248,9 +274,9 @@ export default function OrderDetailPage() {
             <div className="rounded-2xl border-2 border-dashed border-primary/20 bg-primary/5 p-6 text-center space-y-4">
                <ShieldCheck className="h-10 w-10 text-primary mx-auto" />
                <div className="space-y-1">
-                 <p className="text-sm font-black text-primary uppercase tracking-wider">Safe Loop Escrow</p>
+                 <p className="text-sm font-black text-primary uppercase tracking-wider">Payment Verified</p>
                  <p className="text-xs text-muted-foreground leading-relaxed italic">
-                   Funds are currently secured by AgriLoop. The Seller will only be paid once the Buyer confirms pickup and quality.
+                   This payment was verified with Interswitch before the order was created. Payout arrangements are not yet automated.
                  </p>
                </div>
             </div>

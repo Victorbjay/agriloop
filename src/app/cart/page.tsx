@@ -7,85 +7,52 @@ import { useCart } from '@/context/cart-context';
 import { ShoppingCart, Trash2, CreditCard, Loader2, Package, ShieldCheck } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
-import { useUser, useFirebase } from '@/firebase';
+import { useUser } from '@/firebase';
 import { useToast } from '@/hooks/use-toast';
-import { getCheckoutConfig } from '@/lib/interswitch';
-import { collection } from 'firebase/firestore';
-import { addDocumentNonBlocking } from '@/firebase/non-blocking-updates';
 import { useRouter } from 'next/navigation';
-import { OrderStatus } from '@/types';
 import Image from 'next/image';
+import { createCheckoutAction, confirmCheckoutAction } from '@/app/actions/checkout';
 
 export default function CartPage() {
   const { items, removeFromCart, clearCart, totalPrice } = useCart();
   const { user } = useUser();
-  const { firestore } = useFirebase();
   const { toast } = useToast();
   const router = useRouter();
   const [checkoutLoading, setCheckoutLoading] = useState(false);
 
-  const handleBulkPayment = async (response: any) => {
-    // Interswitch success response codes
-    const successCodes = ["00", "000", "0"];
-    if (response && (successCodes.includes(response.resp) || response.status === "SUCCESSFUL")) {
-      toast({ title: "Payment Successful", description: "Finalizing your bulk procurement..." });
-      
-      const ordersRef = collection(firestore, 'orders');
+  // The gateway popup's result is advisory only. The server requeries Interswitch
+  // and creates the orders; we just show what it reports.
+  const confirmWithServer = async (txnRef: string) => {
+    if (!user) return;
+    try {
+      const idToken = await user.getIdToken();
+      const result = await confirmCheckoutAction({ idToken, txnRef });
 
-      // Loop through all items and create individual orders for each seller
-      items.forEach((item) => {
-        const orderId = `ORD-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
-        const orderData = {
-          id: orderId,
-          listingId: item.id,
-          listingSnapshotId: item.id,
-          listingSnapshotWasteType: item.wasteType,
-          listingSnapshotWasteTypeLabel: item.wasteTypeLabel,
-          listingSnapshotCondition: item.condition,
-          listingSnapshotPricePerKg: item.pricePerKg,
-          listingSnapshotMoqKg: item.moqKg,
-          listingSnapshotQualityGrade: item.qualityGrade,
-          listingSnapshotAvailableFrom: item.availableFrom,
-          listingSnapshotImages: item.images || [],
-          buyerId: user?.uid,
-          buyerName: user?.displayName || user?.email?.split('@')[0] || 'AgriLoop Partner',
-          sellerId: item.sellerId,
-          sellerName: item.sellerName,
-          quantityKg: item.quantity,
-          pricePerKg: item.pricePerKg,
-          totalAmount: item.pricePerKg * item.quantity,
-          deliveryMethod: 'self_pickup',
-          status: 'payment_held' as OrderStatus,
-          interswitchRef: response.payRef || response.paymentReference || 'DEMO-REF',
-          transactionRef: response.txnRef || 'DEMO-TXN',
-          paymentPaidAt: new Date().toISOString(),
-          paymentVerifiedAt: new Date().toISOString(),
-          timelineOrderedAt: new Date().toISOString(),
-          pickupLocationAddress: item.locationAddress,
-          pickupLocationLatitude: item.locationLatitude,
-          pickupLocationLongitude: item.locationLongitude,
-          pickupLocationContactPhone: '08000000000',
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-        };
+      if (result.status === 'paid') {
+        sessionStorage.setItem(
+          'last_bulk_payment',
+          JSON.stringify({ total: result.totalNaira, count: result.orderCount }),
+        );
+        clearCart();
+        router.push('/payment/callback');
+        return;
+      }
 
-        addDocumentNonBlocking(ordersRef, orderData);
+      if (result.status === 'pending') {
+        toast({
+          title: "Payment is still processing",
+          description: "We have not received final confirmation yet. Check your dashboard in a few minutes. Your cart is kept.",
+        });
+      } else {
+        toast({ variant: "destructive", title: "Payment not confirmed", description: result.message });
+      }
+    } catch (error) {
+      toast({
+        variant: "destructive",
+        title: "Could not confirm payment",
+        description: error instanceof Error ? error.message : "Please check your dashboard before paying again.",
       });
-
-      localStorage.setItem('last_bulk_total', totalPrice.toString());
-      localStorage.setItem('last_bulk_count', items.length.toString());
-
-      clearCart();
-      router.push('/payment/callback');
-    } else if (response && response.resp === "CANCELED") {
-      toast({ title: "Payment Canceled", description: "You closed the payment gateway." });
-      setCheckoutLoading(false);
-    } else {
-      toast({ 
-        variant: "destructive", 
-        title: "Transaction Incomplete", 
-        description: response?.desc || "The payment was not processed. Please try again or use a different card." 
-      });
+    } finally {
       setCheckoutLoading(false);
     }
   };
@@ -96,33 +63,30 @@ export default function CartPage() {
       router.push('/login');
       return;
     }
-
     if (items.length === 0) return;
 
     setCheckoutLoading(true);
-    
     try {
-      const bulkOrderId = `BLK-${Date.now()}`;
-      
-      // Call server action to get secure config and hash
-      const config = await getCheckoutConfig(
-        bulkOrderId, 
-        totalPrice, 
-        user.email || 'customer@example.com',
-        user.displayName || 'AgriLoop Buyer'
-      );
+      const idToken = await user.getIdToken();
+      // The server prices the cart from Firestore; the client sends only IDs and quantities.
+      const config = await createCheckoutAction({
+        idToken,
+        items: items.map((item) => ({ listingId: item.id, quantityKg: item.quantity })),
+      });
 
-      if (window.webpayCheckout) {
-        window.webpayCheckout({
-          ...config,
-          onComplete: handleBulkPayment,
-          onClose: () => setCheckoutLoading(false)
-        });
-      } else {
-        throw new Error("Payment gateway is initializing. Please wait a few seconds and try again.");
+      if (!window.webpayCheckout) {
+        throw new Error("Payment gateway is still loading. Please wait a few seconds and try again.");
       }
-    } catch (error: any) {
-      toast({ variant: "destructive", title: "Checkout Error", description: error.message });
+
+      window.webpayCheckout({
+        ...config,
+        onComplete: () => {
+          void confirmWithServer(config.txn_ref);
+        },
+        onClose: () => setCheckoutLoading(false),
+      });
+    } catch (error) {
+      toast({ variant: "destructive", title: "Checkout Error", description: error instanceof Error ? error.message : "Checkout failed." });
       setCheckoutLoading(false);
     }
   };
@@ -158,7 +122,7 @@ export default function CartPage() {
             <Package className="h-10 w-10 text-primary" />
             Procurement Cart
           </h1>
-          <p className="text-muted-foreground mt-2">Manage your bulk biomass orders before secure checkout.</p>
+          <p className="text-muted-foreground mt-2">Review your bulk biomass orders before checkout. Final prices are confirmed at payment.</p>
         </div>
 
         <div className="grid gap-10 lg:grid-cols-[1fr_380px]">
@@ -167,10 +131,10 @@ export default function CartPage() {
               <Card className="border-none shadow-sm hover:shadow-md transition-all overflow-hidden bg-white rounded-2xl" key={item.id}>
                 <CardContent className="p-0 flex flex-col sm:flex-row">
                   <div className="relative h-44 w-full sm:w-52 bg-muted">
-                    <Image 
-                      src={item.images?.[0] || `https://picsum.photos/seed/${item.id}/300/300`} 
-                      alt={item.wasteTypeLabel} 
-                      fill 
+                    <Image
+                      src={item.images?.[0] || `https://picsum.photos/seed/${item.id}/300/300`}
+                      alt={item.wasteTypeLabel}
+                      fill
                       className="object-cover"
                     />
                   </div>
@@ -187,9 +151,9 @@ export default function CartPage() {
                           Seller: <span className="text-foreground font-bold">{item.sellerName}</span>
                         </p>
                       </div>
-                      <Button 
-                        size="icon" 
-                        variant="ghost" 
+                      <Button
+                        size="icon"
+                        variant="ghost"
                         className="text-muted-foreground hover:text-destructive hover:bg-destructive/5"
                         onClick={() => removeFromCart(item.id)}
                       >
@@ -204,7 +168,7 @@ export default function CartPage() {
                 </CardContent>
               </Card>
             ))}
-            
+
             <Button variant="ghost" onClick={clearCart} className="text-muted-foreground text-[10px] uppercase font-bold tracking-widest hover:text-destructive">
               Discard All Items
             </Button>
@@ -222,10 +186,6 @@ export default function CartPage() {
                     <span className="text-muted-foreground">Subtotal</span>
                     <span className="text-foreground">₦{totalPrice.toLocaleString()}</span>
                   </div>
-                  <div className="flex justify-between text-sm font-medium">
-                    <span className="text-muted-foreground">Processing</span>
-                    <span className="text-primary">FREE</span>
-                  </div>
                   <div className="pt-6 border-t flex justify-between items-center">
                     <span className="text-lg font-black">Total Amount</span>
                     <span className="text-3xl font-black text-primary">₦{totalPrice.toLocaleString()}</span>
@@ -233,25 +193,24 @@ export default function CartPage() {
                 </div>
 
                 <div className="space-y-4">
-                  <Button 
+                  <Button
                     className="w-full h-16 text-xl font-black rounded-2xl shadow-xl shadow-primary/20 transition-transform active:scale-95"
                     onClick={handleCheckout}
                     disabled={checkoutLoading}
                   >
                     {checkoutLoading ? <Loader2 className="mr-2 h-6 w-6 animate-spin" /> : <><CreditCard className="mr-2 h-6 w-6" /> Pay with Interswitch</>}
                   </Button>
-                  
                   <p className="text-[10px] text-center text-muted-foreground px-4">
-                    Bulk payments are held in our secure <b>Safe Loop Escrow</b>. Sellers are only paid once you verify receipt for each individual item.
+                    Payment is verified with Interswitch before any order is created.
                   </p>
                 </div>
 
                 <div className="rounded-2xl bg-secondary/30 p-4 flex gap-3 border border-border/50">
                   <ShieldCheck className="h-6 w-6 text-primary shrink-0" />
                   <div className="space-y-1">
-                    <p className="text-[11px] font-black text-foreground uppercase tracking-wider">Buyer Protection</p>
+                    <p className="text-[11px] font-black text-foreground uppercase tracking-wider">Disputes</p>
                     <p className="text-[10px] text-muted-foreground leading-relaxed">
-                      Your funds are 100% protected. If a seller fails to provide the waste or it doesn't match the quality grade, you can trigger a dispute.
+                      If a seller does not provide the waste or it does not match the listing, you can open a dispute from your order page.
                     </p>
                   </div>
                 </div>

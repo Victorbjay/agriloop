@@ -1,4 +1,3 @@
-
 "use client";
 
 import Navbar from '@/components/layout/Navbar';
@@ -12,57 +11,32 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { useFirebase } from '@/firebase';
 import { createUserWithEmailAndPassword, signInWithPopup, GoogleAuthProvider } from 'firebase/auth';
-import { doc } from 'firebase/firestore';
 import { useRouter } from 'next/navigation';
 import { useToast } from '@/hooks/use-toast';
-import { setDocumentNonBlocking } from '@/firebase/non-blocking-updates';
-import { checkNinBoolean, getNinFullDetails } from '@/lib/interswitch';
+import { createProfileAction, verifyNinAction } from '@/app/actions/profile';
 
-type SignupStep = 'BASIC' | 'ROLE' | 'NIN_VALIDATION' | 'IDENTITY_CHECK' | 'SUCCESS';
+type SignupStep = 'BASIC' | 'ROLE' | 'NIN_VALIDATION' | 'SUCCESS';
+
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : 'Something went wrong. Please try again.');
 
 export default function SignupPage() {
-  const { auth, firestore } = useFirebase();
+  const { auth } = useFirebase();
   const { toast } = useToast();
   const router = useRouter();
-  
+
   const [step, setStep] = useState<SignupStep>('BASIC');
   const [loading, setLoading] = useState(false);
   const [role, setRole] = useState<'seller' | 'buyer'>('seller');
   const [nin, setNin] = useState('');
-  
+
   const [formData, setFormData] = useState({
     firstName: '',
     lastName: '',
     email: '',
+    phone: '',
     password: '',
     confirmPassword: '',
   });
-
-  const [ninData, setNinData] = useState<any>(null);
-
-  const createProfile = (uid: string, email: string, firstName: string, lastName: string, badge: any = 'none', phone: string = '') => {
-    const userRef = doc(firestore, 'users', uid);
-    const profileData = {
-      id: uid,
-      email: email,
-      role: role,
-      firstName: firstName,
-      lastName: lastName,
-      phone: phone,
-      nin: nin.trim(),
-      ninVerified: badge !== 'none',
-      cacVerified: false,
-      verificationStatus: badge !== 'none' ? 'verified' : 'pending',
-      address: '',
-      latitude: 0,
-      longitude: 0,
-      badge: badge,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
-
-    setDocumentNonBlocking(userRef, profileData, { merge: true });
-  };
 
   const handleBasicInfo = (e: React.FormEvent) => {
     e.preventDefault();
@@ -74,84 +48,63 @@ export default function SignupPage() {
       toast({ title: "Passwords Mismatch", description: "Passwords do not match.", variant: "destructive" });
       return;
     }
-    if (formData.password.length < 6) {
-      toast({ title: "Weak Password", description: "Password must be at least 6 characters.", variant: "destructive" });
+    if (formData.password.length < 8) {
+      toast({ title: "Weak Password", description: "Password must be at least 8 characters.", variant: "destructive" });
       return;
     }
     setStep('ROLE');
   };
 
-  const handleRoleSelection = () => {
-    if (role === 'seller') {
-      setStep('NIN_VALIDATION');
-    } else {
-      handleFinalSignup();
-    }
+  /** Create the auth account and its server-side profile. Used for every signup path. */
+  const createAccountAndProfile = async (chosenRole: 'seller' | 'buyer') => {
+    const credential = await createUserWithEmailAndPassword(auth, formData.email, formData.password);
+    const idToken = await credential.user.getIdToken();
+    await createProfileAction({
+      idToken,
+      role: chosenRole,
+      firstName: formData.firstName,
+      lastName: formData.lastName,
+      phone: formData.phone,
+    });
   };
 
-  const handleNinValidation = async () => {
-    const trimmedNin = nin.trim();
-    if (trimmedNin.length !== 11) {
-      toast({ title: "Invalid NIN", description: "NIN must be 11 digits.", variant: "destructive" });
-      return;
-    }
+  const handleRoleSelection = async () => {
     setLoading(true);
     try {
-      const result = await checkNinBoolean(trimmedNin);
-      if (result.valid) {
-        const details = await getNinFullDetails(trimmedNin);
-        setNinData(details);
-        setStep('IDENTITY_CHECK');
+      await createAccountAndProfile(role);
+      if (role === 'seller') {
+        setStep('NIN_VALIDATION');
       } else {
-        toast({ title: "Validation Failed", description: result.message, variant: "destructive" });
+        setStep('SUCCESS');
       }
-    } catch (error: any) {
-      toast({ title: "Error", description: error.message, variant: "destructive" });
+    } catch (error) {
+      toast({ variant: "destructive", title: "Signup Failed", description: messageOf(error) });
     } finally {
       setLoading(false);
     }
   };
 
-  const handleIdentityMatch = async () => {
-    if (!ninData) return;
-    
-    if (nin.trim() === "12345678901") {
-      handleFinalSignup('none', ninData.phone);
+  const handleNinValidation = async () => {
+    const trimmedNin = nin.trim();
+    if (!/^\d{11}$/.test(trimmedNin)) {
+      toast({ title: "Invalid NIN", description: "NIN must be 11 digits.", variant: "destructive" });
       return;
     }
-
-    const inputName = `${formData.firstName} ${formData.lastName}`.toLowerCase().trim();
-    const ninFirstName = ninData.firstName.toLowerCase().trim();
-    const ninLastName = ninData.lastName.toLowerCase().trim();
-
-    const isMatch = inputName.includes(ninFirstName) || inputName.includes(ninLastName);
-
-    if (isMatch) {
-      handleFinalSignup('none', ninData.phone);
-    } else {
-      toast({ 
-        title: "Name Mismatch", 
-        description: `Records for this NIN are registered to ${ninData.firstName} ${ninData.lastName}. Please correct your name or use your own NIN.`, 
-        variant: "destructive" 
-      });
+    if (!auth.currentUser) {
+      toast({ variant: "destructive", title: "Not signed in", description: "Please sign up again." });
+      return;
     }
-  };
-
-  const handleFinalSignup = async (badge: any = 'none', phone: string = '') => {
     setLoading(true);
     try {
-      const userCredential = await createUserWithEmailAndPassword(auth, formData.email, formData.password);
-      createProfile(
-        userCredential.user.uid,
-        userCredential.user.email!,
-        formData.firstName,
-        formData.lastName,
-        badge,
-        phone
-      );
-      setStep('SUCCESS');
-    } catch (error: any) {
-      toast({ variant: "destructive", title: "Signup Failed", description: error.message });
+      const idToken = await auth.currentUser.getIdToken();
+      const result = await verifyNinAction({ idToken, nin: trimmedNin });
+      if (result.verified) {
+        setStep('SUCCESS');
+      } else {
+        toast({ title: "Verification failed", description: result.message, variant: "destructive" });
+      }
+    } catch (error) {
+      toast({ title: "Error", description: messageOf(error), variant: "destructive" });
     } finally {
       setLoading(false);
     }
@@ -163,16 +116,18 @@ export default function SignupPage() {
     try {
       const result = await signInWithPopup(auth, provider);
       const nameParts = result.user.displayName?.split(' ') || ['', ''];
-      createProfile(
-        result.user.uid,
-        result.user.email!,
-        nameParts[0],
-        nameParts.slice(1).join(' '),
-        'none'
-      );
+      const idToken = await result.user.getIdToken();
+      // Google sign-up starts as a buyer. Sellers verify their NIN from the verify page.
+      await createProfileAction({
+        idToken,
+        role: 'buyer',
+        firstName: nameParts[0] ?? '',
+        lastName: nameParts.slice(1).join(' '),
+        phone: '',
+      });
       router.push('/dashboard');
-    } catch (error: any) {
-      toast({ variant: "destructive", title: "Google Signup Failed", description: error.message });
+    } catch (error) {
+      toast({ variant: "destructive", title: "Google Signup Failed", description: messageOf(error) });
     } finally {
       setLoading(false);
     }
@@ -191,37 +146,35 @@ export default function SignupPage() {
               {step === 'BASIC' && 'Join AgriLoop'}
               {step === 'ROLE' && 'Choose Your Goal'}
               {step === 'NIN_VALIDATION' && 'Verify Identity'}
-              {step === 'IDENTITY_CHECK' && 'Confirm Identity'}
               {step === 'SUCCESS' && 'Welcome Aboard!'}
             </CardTitle>
             <CardDescription>
               {step === 'BASIC' && 'Start turning agricultural waste into value today.'}
               {step === 'ROLE' && 'Tell us how you plan to use the platform.'}
-              {step === 'NIN_VALIDATION' && 'Interswitch NIN validation is required for sellers.'}
-              {step === 'IDENTITY_CHECK' && 'We found a match in our records.'}
+              {step === 'NIN_VALIDATION' && 'NIN verification is required before you can list items.'}
               {step === 'SUCCESS' && 'Your account has been successfully created.'}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-6">
-            
+
             {step === 'BASIC' && (
               <>
                 <form onSubmit={handleBasicInfo} className="space-y-4">
                   <div className="grid gap-4 sm:grid-cols-2">
                     <div className="space-y-2">
                       <Label htmlFor="first-name">First Name</Label>
-                      <Input 
-                        id="first-name" 
-                        placeholder="John" 
+                      <Input
+                        id="first-name"
+                        placeholder="John"
                         value={formData.firstName}
                         onChange={(e) => setFormData({...formData, firstName: e.target.value})}
                       />
                     </div>
                     <div className="space-y-2">
                       <Label htmlFor="last-name">Last Name</Label>
-                      <Input 
-                        id="last-name" 
-                        placeholder="Doe" 
+                      <Input
+                        id="last-name"
+                        placeholder="Doe"
                         value={formData.lastName}
                         onChange={(e) => setFormData({...formData, lastName: e.target.value})}
                       />
@@ -229,29 +182,40 @@ export default function SignupPage() {
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="email">Work Email</Label>
-                    <Input 
-                      id="email" 
-                      type="email" 
-                      placeholder="john@farm.com" 
+                    <Input
+                      id="email"
+                      type="email"
+                      placeholder="john@farm.com"
                       value={formData.email}
                       onChange={(e) => setFormData({...formData, email: e.target.value})}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="phone">Phone</Label>
+                    <Input
+                      id="phone"
+                      type="tel"
+                      placeholder="08012345678"
+                      value={formData.phone}
+                      onChange={(e) => setFormData({...formData, phone: e.target.value})}
                     />
                   </div>
                   <div className="grid gap-4 sm:grid-cols-2">
                     <div className="space-y-2">
                       <Label htmlFor="password">Password</Label>
-                      <Input 
-                        id="password" 
-                        type="password" 
+                      <Input
+                        id="password"
+                        type="password"
+                        minLength={8}
                         value={formData.password}
                         onChange={(e) => setFormData({...formData, password: e.target.value})}
                       />
                     </div>
                     <div className="space-y-2">
                       <Label htmlFor="confirm-password">Confirm Password</Label>
-                      <Input 
-                        id="confirm-password" 
-                        type="password" 
+                      <Input
+                        id="confirm-password"
+                        type="password"
                         value={formData.confirmPassword}
                         onChange={(e) => setFormData({...formData, confirmPassword: e.target.value})}
                       />
@@ -286,7 +250,7 @@ export default function SignupPage() {
 
             {step === 'ROLE' && (
               <div className="space-y-6">
-                <RadioGroup defaultValue="seller" onValueChange={(v) => setRole(v as any)} className="grid grid-cols-2 gap-4">
+                <RadioGroup defaultValue="seller" onValueChange={(v) => setRole(v as 'seller' | 'buyer')} className="grid grid-cols-2 gap-4">
                   <div>
                     <RadioGroupItem value="seller" id="seller" className="peer sr-only" />
                     <Label
@@ -308,7 +272,8 @@ export default function SignupPage() {
                     </Label>
                   </div>
                 </RadioGroup>
-                <Button className="w-full font-bold h-11" onClick={handleRoleSelection}>
+                <Button className="w-full font-bold h-11" onClick={handleRoleSelection} disabled={loading}>
+                  {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                   Confirm Goal
                 </Button>
               </div>
@@ -319,13 +284,14 @@ export default function SignupPage() {
                 <div className="rounded-lg bg-amber-50 p-4 flex gap-3 items-start border border-amber-200">
                   <ShieldCheck className="h-5 w-5 text-amber-600 shrink-0" />
                   <p className="text-xs text-amber-800">
-                    Sellers must verify their identity using NIN to list items. Use <b>12345678901</b> for testing.
+                    Enter your 11-digit NIN. It must match the name you signed up with.
                   </p>
                 </div>
                 <div className="space-y-2">
                   <Label>National Identification Number (NIN)</Label>
-                  <Input 
-                    placeholder="12345678901" 
+                  <Input
+                    inputMode="numeric"
+                    placeholder="00000000000"
                     value={nin}
                     onChange={(e) => setNin(e.target.value)}
                     maxLength={11}
@@ -333,28 +299,7 @@ export default function SignupPage() {
                 </div>
                 <Button className="w-full font-bold h-11" onClick={handleNinValidation} disabled={loading}>
                   {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                  Validate NIN
-                </Button>
-              </div>
-            )}
-
-            {step === 'IDENTITY_CHECK' && (
-              <div className="space-y-6">
-                <div className="rounded-xl border p-4 flex items-center gap-4 bg-muted/30">
-                  <div className="h-12 w-12 rounded-full overflow-hidden bg-primary/10">
-                    <img src={ninData?.photo} alt="NIN Photo" className="h-full w-full object-cover" />
-                  </div>
-                  <div>
-                    <p className="text-sm font-bold">{ninData?.firstName} {ninData?.lastName}</p>
-                    <p className="text-xs text-muted-foreground">{ninData?.phone}</p>
-                  </div>
-                </div>
-                <p className="text-sm text-muted-foreground text-center">
-                  Please confirm your name matches the NIN record above to complete your profile.
-                </p>
-                <Button className="w-full font-bold h-11 bg-accent text-accent-foreground" onClick={handleIdentityMatch} disabled={loading}>
-                  {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                  Confirm & Join
+                  Verify NIN
                 </Button>
               </div>
             )}

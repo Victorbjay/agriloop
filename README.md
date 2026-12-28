@@ -45,20 +45,26 @@ AgriLoop turns agricultural waste into economic opportunity while promoting sust
 
 ### Running the Project
 1. Clone the repository.
-2. Install dependencies: npm install.
-3. Set up your .env with Firebase and Interswitch sandbox credentials.
-4. Run development server: npm run dev.
-5. For AI flows: npm run genkit:dev.
+2. Install dependencies: `npm ci --legacy-peer-deps`.
+3. Copy `.env.example` to `.env` and fill in the values. Every secret is required; the app refuses to start a payment or identity check without them.
+4. Run the development server: `npm run dev`.
+5. For AI flows: `npm run genkit:dev`.
+
+### Checks
+- `npm run typecheck` runs TypeScript.
+- `npm run lint` runs ESLint.
+- `npm run build` runs both, then builds. Type or lint errors fail the build.
+
+### Security model
+- Money, identity and checkout data are written only by server actions (`src/app/actions`) using the Firebase Admin SDK. Firestore rules block those writes from the browser.
+- Payment success is decided by a server-side requery to Interswitch, with the amount checked against the server's own total. The browser's popup result is never trusted.
+- Orders move through a fixed set of status changes, enforced in `firestore.rules`.
+- A critique and rebuild plan is in [docs/CRITIQUE.md](docs/CRITIQUE.md).
 
 ---
-## 🧪 Testing & Demo Instructions
+## 🧪 Testing
 
-### Demo Credentials
-- *NIN Verification: During signup or in the verification tab, use the demo NIN: *12345678901**. This will simulate a successful Interswitch Identity match.
-- *Payment*: The checkout system is integrated with the Interswitch Sandbox. You can use standard Interswitch test cards to simulate successful bulk procurements.
-- *User*: 
-    >email: timoke@test.com / hezekiahonoja1@gmail.com 
-    >password: Test1234 / password: Test1234.
+Testing uses sandbox accounts only. Create your own test accounts through the sign-up page. Demo identity (NIN bypass) works only when `ALLOW_DEMO_IDENTITY=true` and the app is not running in production. Use Interswitch sandbox test cards for payments.
 
 
 Look at the [PRD](https://www.notion.so/Agriloop-330f3e8e3d9480b89760f39abb54b305?source=copy_link) to learn more.

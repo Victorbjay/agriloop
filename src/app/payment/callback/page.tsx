@@ -8,17 +8,21 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 
 export default function PaymentCallbackPage() {
-  const [total, setTotal] = useState<string | null>(null);
-  const [count, setCount] = useState<string | null>(null);
+  const [total, setTotal] = useState<number>(0);
+  const [count, setCount] = useState<number>(0);
 
+  // Totals come from the server-confirmed checkout, stored only for this visit.
   useEffect(() => {
-    setTotal(localStorage.getItem('last_bulk_total'));
-    setCount(localStorage.getItem('last_bulk_count'));
-    // Clean up sensitive data after display
-    return () => {
-      localStorage.removeItem('last_bulk_total');
-      localStorage.removeItem('last_bulk_count');
-    };
+    const raw = sessionStorage.getItem('last_bulk_payment');
+    sessionStorage.removeItem('last_bulk_payment');
+    if (!raw) return;
+    try {
+      const parsed = JSON.parse(raw) as { total: number; count: number };
+      setTotal(Number(parsed.total) || 0);
+      setCount(Number(parsed.count) || 0);
+    } catch {
+      // Ignore malformed data; the dashboard shows the real orders.
+    }
   }, []);
 
   return (
@@ -31,7 +35,7 @@ export default function PaymentCallbackPage() {
                 <CheckCircle2 className="h-20 w-20" />
              </div>
              <h1 className="text-4xl font-black mb-2">Payment Successful</h1>
-             <p className="text-lg opacity-90 max-w-sm">Your bulk transaction has been verified and funds are secured in escrow.</p>
+             <p className="text-lg opacity-90 max-w-sm">Your payment has been verified with Interswitch. Your orders are now awaiting seller confirmation.</p>
           </div>
           
           <CardContent className="p-10 space-y-8">
@@ -41,23 +45,23 @@ export default function PaymentCallbackPage() {
                   <ListChecks className="h-5 w-5 text-primary" />
                   <span className="text-muted-foreground font-bold">Total Items</span>
                 </div>
-                <span className="font-black text-xl">{count || '1'} Products</span>
+                <span className="font-black text-xl">{count || 1} {count === 1 ? 'Order' : 'Orders'}</span>
               </div>
               <div className="flex justify-between items-center border-b pb-4">
                 <div className="flex items-center gap-2">
                   <ShieldCheck className="h-5 w-5 text-primary" />
                   <span className="text-muted-foreground font-bold">Total Paid</span>
                 </div>
-                <span className="font-black text-2xl text-primary">₦{Number(total || 0).toLocaleString()}</span>
+                <span className="font-black text-2xl text-primary">₦{total.toLocaleString()}</span>
               </div>
             </div>
 
             <div className="bg-secondary/20 p-6 rounded-[1.5rem] flex gap-4 border border-secondary">
               <Package className="h-6 w-6 text-primary shrink-0 mt-1" />
               <div className="space-y-2">
-                <p className="font-black text-foreground uppercase tracking-wider text-xs">Escrow Coordination</p>
+                <p className="font-black text-foreground uppercase tracking-wider text-xs">Next steps</p>
                 <p className="text-sm text-muted-foreground leading-relaxed">
-                  We have split your payment into individual orders. Each seller has been notified to confirm their availability. You can manage these individually in your dashboard.
+                  Your payment was split into one order per seller. Each seller will confirm their order, then you can track pickup from your dashboard.
                 </p>
               </div>
             </div>

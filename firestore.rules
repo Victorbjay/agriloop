@@ -1,40 +1,109 @@
 rules_version = '2';
+
+// AgriLoop security rules.
+// Principles:
+//  - Money, identity and checkout data are written only by server actions
+//    (Firebase Admin SDK, which bypasses these rules). Clients cannot write them.
+//  - Public profile data is readable by everyone; private data only by its owner.
+//  - Order status changes must follow the transition table below.
+
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    function isSignedIn() {
+    function signedIn() {
       return request.auth != null;
     }
 
-    function isOwner(userId) {
-      return isSignedIn() && request.auth.uid == userId;
+    function isOwner(uid) {
+      return signedIn() && request.auth.uid == uid;
     }
 
+    function onlyKeys(allowed) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(allowed);
+    }
+
+    function isPositiveNumber(v) {
+      return v is number && v > 0;
+    }
+
+    // ---- Public user profile ----
     match /users/{userId} {
-      // Allow any user (including guests) to read profiles
-      // Needed for marketplace display and trust verification before login
       allow read: if true;
-      // Only the owner can update their own profile
-      allow write: if isOwner(userId);
+      allow create: if false;             // created by createProfileAction
+      // Owners may edit only presentational/role fields. Verification,
+      // badge and identity fields are server-only.
+      allow update: if isOwner(userId) && onlyKeys(['role', 'businessName', 'rcNumber', 'updatedAt']);
+      allow delete: if false;
+
+      // ---- Private profile: contact details and address ----
+      match /private/{doc} {
+        allow read: if isOwner(userId);
+        allow write: if false;            // server only
+      }
     }
 
+    // ---- Listings ----
     match /listings/{listingId} {
       allow read: if true;
-      allow create: if isSignedIn() && request.resource.data.sellerId == request.auth.uid;
-      allow update, delete: if isSignedIn() && resource.data.sellerId == request.auth.uid;
+      allow create: if signedIn()
+        && request.resource.data.sellerId == request.auth.uid
+        && request.resource.data.status == 'active'
+        && isPositiveNumber(request.resource.data.pricePerKg)
+        && isPositiveNumber(request.resource.data.quantityKg)
+        && request.resource.data.wasteTypeLabel is string
+        && request.resource.data.wasteTypeLabel.size() <= 120;
+      allow update: if signedIn()
+        && resource.data.sellerId == request.auth.uid
+        && request.resource.data.sellerId == resource.data.sellerId
+        && isPositiveNumber(request.resource.data.pricePerKg)
+        && isPositiveNumber(request.resource.data.quantityKg);
+      allow delete: if signedIn() && resource.data.sellerId == request.auth.uid;
     }
 
+    // ---- Orders ----
+    // Created only by confirmCheckoutAction after an approved requery.
     match /orders/{orderId} {
-      allow read: if isSignedIn() && (
-        resource.data.buyerId == request.auth.uid || 
+      allow read: if signedIn() && (
+        resource.data.buyerId == request.auth.uid ||
         resource.data.sellerId == request.auth.uid
       );
-      allow create: if isSignedIn() && request.resource.data.buyerId == request.auth.uid;
-      allow update: if isSignedIn() && (
-        resource.data.buyerId == request.auth.uid || 
-        resource.data.sellerId == request.auth.uid
-      );
+      allow create: if false;
       allow delete: if false;
+
+      // Status may change only along these edges, by the party allowed to make them.
+      // The check runs against the stored (previous) status and the new status.
+      allow update: if signedIn()
+        && onlyKeys(['status', 'updatedAt', 'timelineConfirmedAt', 'timelineReadyAt',
+                     'timelineCompletedAt', 'timelineCancelledAt', 'disputeReason'])
+        && (
+          // Seller confirms a paid order, then marks it ready for pickup
+          (resource.data.sellerId == request.auth.uid && (
+            (resource.data.status == 'payment_held' && request.resource.data.status == 'seller_confirmed') ||
+            (resource.data.status == 'seller_confirmed' && request.resource.data.status == 'ready_for_pickup')
+          )) ||
+          // Seller may cancel before pickup
+          (resource.data.sellerId == request.auth.uid && (
+            (resource.data.status == 'payment_held' || resource.data.status == 'seller_confirmed')
+            && request.resource.data.status == 'cancelled'
+          )) ||
+          // Buyer confirms receipt once ready
+          (resource.data.buyerId == request.auth.uid &&
+            resource.data.status == 'ready_for_pickup' && request.resource.data.status == 'completed') ||
+          // Buyer may cancel before the seller confirms
+          (resource.data.buyerId == request.auth.uid &&
+            resource.data.status == 'payment_held' && request.resource.data.status == 'cancelled') ||
+          // Either party may raise a dispute before completion
+          ((resource.data.buyerId == request.auth.uid || resource.data.sellerId == request.auth.uid) &&
+            (resource.data.status == 'payment_held' || resource.data.status == 'seller_confirmed' ||
+             resource.data.status == 'ready_for_pickup') && request.resource.data.status == 'disputed')
+        );
     }
+
+    // ---- Checkouts: server only ----
+    match /checkouts/{txnRef} {
+      allow read, write: if false;
+    }
+
+    // Everything else is closed by default.
   }
 }

@@ -34,9 +34,11 @@ export default function RootLayout({
             <Toaster />
           </CartProvider>
         </FirebaseClientProvider>
-        {/* Interswitch Inline Checkout SDK */}
-        <Script 
-          src="https://newwebpay.qa.interswitchng.com/inline-checkout.js" 
+        {/* Interswitch Inline Checkout SDK. Must match the server's INTERSWITCH_MODE. */}
+        <Script
+          src={process.env.NEXT_PUBLIC_INTERSWITCH_MODE === 'LIVE'
+            ? 'https://newwebpay.interswitchng.com/inline-checkout.js'
+            : 'https://newwebpay-sandbox.interswitchng.com/inline-checkout.js'}
           strategy="afterInteractive"
         />
       </body>
