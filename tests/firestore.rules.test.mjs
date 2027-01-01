@@ -121,8 +121,10 @@ test('a buyer can confirm receipt once ready for pickup', async () => {
   await assertSucceeds(updateDoc(doc(asUser('buyer1'), 'orders', 'O-ready'), { status: 'completed', timelineCompletedAt: NOW, updatedAt: NOW }));
 });
 
-test('a buyer can cancel an order before the seller confirms', async () => {
-  await assertSucceeds(updateDoc(doc(asUser('buyer1'), 'orders', 'O-held'), { status: 'cancelled', timelineCancelledAt: NOW, updatedAt: NOW }));
+test('neither party can cancel a paid order from the client, because it must be refunded', async () => {
+  const change = { status: 'cancelled', updatedAt: NOW };
+  await assertFails(updateDoc(doc(asUser('buyer1'), 'orders', 'O-held'), change));
+  await assertFails(updateDoc(doc(asUser('seller1'), 'orders', 'O-held'), change));
 });
 
 test('an order cannot be re-priced by either party', async () => {

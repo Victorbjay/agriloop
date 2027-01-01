@@ -3,7 +3,6 @@ import type {Metadata} from 'next';
 import './globals.css';
 import { FirebaseClientProvider } from '@/firebase/client-provider';
 import { Toaster } from '@/components/ui/toaster';
-import Script from 'next/script';
 import Footer from '@/components/layout/Footer';
 import { CartProvider } from '@/context/cart-context';
 
@@ -34,13 +33,6 @@ export default function RootLayout({
             <Toaster />
           </CartProvider>
         </FirebaseClientProvider>
-        {/* Interswitch Inline Checkout SDK. Must match the server's INTERSWITCH_MODE. */}
-        <Script
-          src={process.env.NEXT_PUBLIC_INTERSWITCH_MODE === 'LIVE'
-            ? 'https://newwebpay.interswitchng.com/inline-checkout.js'
-            : 'https://newwebpay-sandbox.interswitchng.com/inline-checkout.js'}
-          strategy="afterInteractive"
-        />
       </body>
     </html>
   );

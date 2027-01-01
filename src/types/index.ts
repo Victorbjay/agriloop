@@ -91,7 +91,7 @@ export interface Order {
   totalAmount: number;
   deliveryMethod: 'self_pickup' | 'request_delivery';
   status: OrderStatus;
-  interswitchRef: string;
+  paymentRef: string;
   transactionRef: string;
   paymentPaidAt: string;
   paymentVerifiedAt: string;

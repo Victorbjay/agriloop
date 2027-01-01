@@ -61,7 +61,8 @@ service cloud.firestore {
     }
 
     // ---- Orders ----
-    // Created only by confirmCheckoutAction after an approved requery.
+    // Created only by the server after Paystack confirms payment. Cancelling is
+    // server-only too, because it must refund the buyer.
     match /orders/{orderId} {
       allow read: if signedIn() && (
         resource.data.buyerId == request.auth.uid ||
@@ -74,24 +75,16 @@ service cloud.firestore {
       // The check runs against the stored (previous) status and the new status.
       allow update: if signedIn()
         && onlyKeys(['status', 'updatedAt', 'timelineConfirmedAt', 'timelineReadyAt',
-                     'timelineCompletedAt', 'timelineCancelledAt', 'disputeReason'])
+                     'timelineCompletedAt', 'disputeReason'])
         && (
           // Seller confirms a paid order, then marks it ready for pickup
           (resource.data.sellerId == request.auth.uid && (
             (resource.data.status == 'payment_held' && request.resource.data.status == 'seller_confirmed') ||
             (resource.data.status == 'seller_confirmed' && request.resource.data.status == 'ready_for_pickup')
           )) ||
-          // Seller may cancel before pickup
-          (resource.data.sellerId == request.auth.uid && (
-            (resource.data.status == 'payment_held' || resource.data.status == 'seller_confirmed')
-            && request.resource.data.status == 'cancelled'
-          )) ||
           // Buyer confirms receipt once ready
           (resource.data.buyerId == request.auth.uid &&
             resource.data.status == 'ready_for_pickup' && request.resource.data.status == 'completed') ||
-          // Buyer may cancel before the seller confirms
-          (resource.data.buyerId == request.auth.uid &&
-            resource.data.status == 'payment_held' && request.resource.data.status == 'cancelled') ||
           // Either party may raise a dispute before completion
           ((resource.data.buyerId == request.auth.uid || resource.data.sellerId == request.auth.uid) &&
             (resource.data.status == 'payment_held' || resource.data.status == 'seller_confirmed' ||

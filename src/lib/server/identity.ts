@@ -1,6 +1,6 @@
 import 'server-only';
 import { createHmac } from 'crypto';
-import { getIdentityAccessToken, identityConfig } from './interswitch';
+import { getIdentityAccessToken, identityConfig } from './interswitch-identity';
 import { requireEnv, isProduction } from './env';
 
 export interface NinCheck {
