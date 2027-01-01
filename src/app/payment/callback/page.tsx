@@ -4,14 +4,13 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import Navbar from '@/components/layout/Navbar';
-import { confirmCheckoutAction } from '@/app/actions/checkout';
+import { confirmCheckoutAction, type CheckoutResult } from '@/app/actions/checkout';
 import { unwrap } from '@/lib/action-result';
 import { useCart } from '@/context/cart-context';
 import { useUser } from '@/firebase';
 import { naira } from '@/lib/materials';
-import type { Settlement } from '@/lib/server/settlement';
 
-type View = Settlement | { status: 'checking' } | { status: 'error'; message: string };
+type View = CheckoutResult | { status: 'checking' } | { status: 'error'; message: string };
 
 /** Where Paystack sends the buyer back. The server asks Paystack what really happened. */
 function Result() {

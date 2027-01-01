@@ -23,6 +23,8 @@ export interface CartLineInput {
 
 const MAX_LINES = 25;
 
+export type CheckoutResult = Settlement;
+
 /** Where Paystack sends the buyer back to. Fixed by APP_URL in production. */
 async function appUrl(): Promise<string> {
   const configured = process.env.APP_URL?.trim().replace(/\/$/, '');

@@ -130,7 +130,9 @@ export default function CreateListingPage() {
       await setDoc(newListing, {
         id: newListing.id,
         sellerId: user.uid,
-        sellerName: user.displayName || user.email?.split('@')[0] || 'Anonymous seller',
+        // Public, so never derived from the email address.
+        sellerName:
+          profile?.businessName || [profile?.firstName, profile?.lastName].filter(Boolean).join(' ') || 'AgriLoop seller',
         sellerBadge: profile?.badge || 'none',
         wasteType: effectiveType,
         wasteTypeLabel: typeLabel,

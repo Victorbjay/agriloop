@@ -14,7 +14,7 @@ export default [
   },
   {
     files: ['src/**/*.{ts,tsx}'],
-    ignores: ['src/app/actions/**', 'src/lib/server/**'],
+    ignores: ['src/app/actions/**', 'src/app/api/**', 'src/ai/flows/**', 'src/lib/server/**'],
     rules: {
       // Server-only modules must never be imported from client code.
       'no-restricted-imports': [

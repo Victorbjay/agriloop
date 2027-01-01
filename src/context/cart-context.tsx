@@ -46,21 +46,17 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   }, [items, loaded]);
 
   const addToCart = (listing: Listing, quantity: number) => {
-    setItems((prev) => {
-      const existingIndex = prev.findIndex((i) => i.id === listing.id);
-      
-      if (existingIndex > -1) {
-        // If it exists, update the quantity
-        const newItems = [...prev];
-        newItems[existingIndex] = { ...newItems[existingIndex], quantity };
-        toast({ title: "Cart Updated", description: `Quantity for ${listing.wasteTypeLabel} updated to ${quantity}kg.` });
-        return newItems;
-      }
-      
-      toast({ title: "Added to Cart", description: `${quantity}kg of ${listing.wasteTypeLabel} added to your selection.` });
-      // Photos can be large inline data; the cart does not need them.
-      return [...prev, { ...listing, images: [], quantity }];
-    });
+    const existing = items.some((i) => i.id === listing.id);
+    // Photos can be large inline data; the cart does not need them.
+    const line: CartItem = { ...listing, images: [], quantity };
+    setItems((prev) =>
+      prev.some((i) => i.id === listing.id) ? prev.map((i) => (i.id === listing.id ? line : i)) : [...prev, line],
+    );
+    toast(
+      existing
+        ? { title: 'Cart updated', description: `Quantity for ${listing.wasteTypeLabel} is now ${quantity} kg.` }
+        : { title: 'Added to cart', description: `${quantity} kg of ${listing.wasteTypeLabel}.` },
+    );
   };
 
   const removeFromCart = (id: string) => {

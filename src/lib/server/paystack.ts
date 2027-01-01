@@ -7,8 +7,10 @@ import { requireEnv } from './env';
  * A live key is refused unless PAYSTACK_ALLOW_LIVE=true, so a preview or a
  * laptop cannot take real money by accident.
  */
-const API = 'https://api.paystack.co';
-const CHECKOUT_PREFIX = 'https://checkout.paystack.com/';
+// A local stand-in for end-to-end runs. Ignored in production.
+const stub = process.env.NODE_ENV !== 'production' ? process.env.PAYSTACK_STUB_URL : undefined;
+const API = stub ?? 'https://api.paystack.co';
+const CHECKOUT_PREFIX = stub ? `${stub}/pay/` : 'https://checkout.paystack.com/';
 
 function secretKey(): string {
   const key = requireEnv('PAYSTACK_SECRET_KEY');
