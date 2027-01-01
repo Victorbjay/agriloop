@@ -24,6 +24,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const [items, setItems] = useState<CartItem[]>([]);
   const { toast } = useToast();
 
+  // Nothing is saved until the stored cart has been read, so it cannot be overwritten.
+  const [loaded, setLoaded] = useState(false);
+
   // Load cart from local storage on mount
   useEffect(() => {
     const savedCart = localStorage.getItem('agriloop_cart');
@@ -34,12 +37,13 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         console.error("Failed to parse cart", e);
       }
     }
+    setLoaded(true);
   }, []);
 
   // Save cart to local storage on change
   useEffect(() => {
-    localStorage.setItem('agriloop_cart', JSON.stringify(items));
-  }, [items]);
+    if (loaded) localStorage.setItem('agriloop_cart', JSON.stringify(items));
+  }, [items, loaded]);
 
   const addToCart = (listing: Listing, quantity: number) => {
     setItems((prev) => {

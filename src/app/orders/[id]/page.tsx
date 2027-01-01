@@ -26,6 +26,7 @@ import { Order, OrderStatus } from '@/types';
 import { updateDocumentNonBlocking } from '@/firebase/non-blocking-updates';
 import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
+import { cancelOrderAction } from '@/app/actions/checkout';
 
 export default function OrderDetailPage() {
   const { id } = useParams();
@@ -47,7 +48,6 @@ export default function OrderDetailPage() {
     seller_confirmed: 'timelineConfirmedAt',
     ready_for_pickup: 'timelineReadyAt',
     completed: 'timelineCompletedAt',
-    cancelled: 'timelineCancelledAt',
   };
 
   const handleUpdateStatus = (newStatus: OrderStatus) => {
@@ -68,6 +68,22 @@ export default function OrderDetailPage() {
       title: "Status Updated",
       description: `Order status changed to ${newStatus.replace(/_/g, ' ')}.`,
     });
+  };
+
+  // Cancelling goes through the server, which refunds the buyer and returns the stock.
+  const handleCancel = async () => {
+    if (!user || !order) return;
+    if (!window.confirm('Cancel this order? The buyer is refunded in full.')) return;
+    try {
+      await cancelOrderAction({ idToken: await user.getIdToken(), orderId: order.id });
+      toast({ title: 'Order cancelled', description: 'The refund has been started.' });
+    } catch (error) {
+      toast({
+        variant: 'destructive',
+        title: 'Could not cancel',
+        description: error instanceof Error ? error.message : 'Please try again.',
+      });
+    }
   };
 
   if (isLoading) {
@@ -252,7 +268,7 @@ export default function OrderDetailPage() {
                    <Button
                     variant="ghost"
                     className="w-full text-white/60 hover:text-white text-xs"
-                    onClick={() => handleUpdateStatus('cancelled')}
+                    onClick={() => handleCancel()}
                    >
                      Cancel Order
                    </Button>
@@ -276,7 +292,7 @@ export default function OrderDetailPage() {
                <div className="space-y-1">
                  <p className="text-sm font-black text-primary uppercase tracking-wider">Payment Verified</p>
                  <p className="text-xs text-muted-foreground leading-relaxed italic">
-                   This payment was verified with Interswitch before the order was created. Payout arrangements are not yet automated.
+                   This payment was verified with Paystack before the order was created. Payout arrangements are not yet automated.
                  </p>
                </div>
             </div>
