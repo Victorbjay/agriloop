@@ -1,7 +1,7 @@
-﻿import { materialById, type MaterialId } from '@/lib/materials';
+import { materialById, type MaterialId } from '@/lib/materials';
 
 /** Small seeded generator so server and browser draw the identical pile. */
-function random(seed: string) {
+export function random(seed: string) {
   let h = 2166136261;
   for (let i = 0; i < seed.length; i++) h = Math.imul(h ^ seed.charCodeAt(i), 16777619);
   return () => {
@@ -14,7 +14,7 @@ function random(seed: string) {
 const r1 = (n: number) => Math.round(n * 10) / 10;
 
 /** One piece of the material, centred on 0,0. */
-function piece(material: MaterialId, fill: string, s: number) {
+export function piece(material: MaterialId, fill: string, s: number) {
   switch (material) {
     case 'rice_husk':
       return <ellipse rx={r1(9 * s)} ry={r1(2.6 * s)} fill={fill} />;

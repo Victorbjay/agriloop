@@ -15,6 +15,7 @@ export default {
         code: ['monospace'],
       },
       colors: {
+        earth: { DEFAULT: '#83381f', deep: '#5c2514' },
         ink: 'hsl(var(--ink) / <alpha-value>)',
         paper: 'hsl(var(--paper) / <alpha-value>)',
         background: 'hsl(var(--background))',
