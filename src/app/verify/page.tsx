@@ -1,33 +1,32 @@
-"use client";
+'use client';
 
-import Navbar from '@/components/layout/Navbar';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
-import { ShieldCheck, Loader2, CheckCircle2, ArrowRight } from 'lucide-react';
-import { useState } from 'react';
-import { useUser } from '@/firebase';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useToast } from '@/hooks/use-toast';
+import { useEffect, useState } from 'react';
+import Navbar from '@/components/layout/Navbar';
+import { useUser } from '@/firebase';
 import { verifyNinAction } from '@/app/actions/profile';
-
-type VerificationStep = 'START' | 'NIN_VALIDATION' | 'SUCCESS';
 
 export default function VerificationPage() {
   const { user, isUserLoading } = useUser();
-  const { toast } = useToast();
   const router = useRouter();
 
-  const [step, setStep] = useState<VerificationStep>('START');
+  const [verified, setVerified] = useState(false);
   const [loading, setLoading] = useState(false);
   const [nin, setNin] = useState('');
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!isUserLoading && !user) router.push('/login');
+  }, [isUserLoading, user, router]);
 
   // Verification runs entirely on the server: it checks the NIN and writes the badge.
-  const handleNinValidation = async () => {
+  const handleNinValidation = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
     const trimmedNin = nin.trim();
     if (!/^\d{11}$/.test(trimmedNin)) {
-      toast({ title: "Invalid NIN", description: "NIN must be 11 digits.", variant: "destructive" });
+      setError('A NIN is 11 digits.');
       return;
     }
     if (!user) return;
@@ -36,100 +35,78 @@ export default function VerificationPage() {
       const idToken = await user.getIdToken();
       const result = await verifyNinAction({ idToken, nin: trimmedNin });
       if (result.verified) {
-        setStep('SUCCESS');
+        setVerified(true);
       } else {
-        toast({ title: "Verification failed", description: result.message, variant: "destructive" });
+        setError(result.message);
       }
-    } catch (error) {
-      toast({ title: "Error", description: error instanceof Error ? error.message : 'Something went wrong.', variant: "destructive" });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : '';
+      // Production builds replace server error text with a generic notice.
+      setError(
+        !message || message.includes('Server Components render')
+          ? 'We could not complete the check, so you are not verified. Please try again later.'
+          : message,
+      );
     } finally {
       setLoading(false);
     }
   };
 
-  if (isUserLoading) {
+  if (isUserLoading || !user) {
     return (
-      <div className="flex h-screen items-center justify-center">
-        <Loader2 className="h-12 w-12 animate-spin text-primary" />
-      </div>
+      <>
+        <Navbar />
+        <main className="mx-auto max-w-lg px-4 py-24 text-center">
+          <p role="status" className="text-muted-foreground">Loading</p>
+        </main>
+      </>
     );
   }
 
-  if (!user) {
-    router.push('/login');
-    return null;
-  }
-
   return (
-    <div className="min-h-screen bg-background flex flex-col">
+    <>
       <Navbar />
-      <main className="flex-1 flex items-center justify-center p-4 py-12">
-        <Card className="w-full max-w-xl border-none shadow-xl">
-          <CardHeader className="text-center space-y-2">
-            <div className="mx-auto bg-primary w-12 h-12 rounded-xl flex items-center justify-center mb-2">
-              <ShieldCheck className="text-primary-foreground h-8 w-8" />
-            </div>
-            <CardTitle className="text-2xl font-black">
-              {step === 'START' && 'Verify Your Identity'}
-              {step === 'NIN_VALIDATION' && 'Enter NIN'}
-              {step === 'SUCCESS' && 'Verified!'}
-            </CardTitle>
-            <CardDescription>
-              {step === 'START' && 'Complete your verification to earn a trust badge and list items.'}
-              {step === 'NIN_VALIDATION' && 'We use Interswitch to validate your identity against your profile name.'}
-              {step === 'SUCCESS' && 'Your profile has been upgraded with a Bronze Badge.'}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-6">
-
-            {step === 'START' && (
-              <div className="space-y-4">
-                <div className="rounded-xl bg-muted/30 p-6 text-center space-y-4">
-                  <p className="text-sm text-muted-foreground">Verified users can trade at unlimited volumes and appear higher in marketplace search results.</p>
-                </div>
-                <Button className="w-full font-bold h-11" onClick={() => setStep('NIN_VALIDATION')}>
-                  Start NIN Check <ArrowRight className="ml-2 h-4 w-4" />
-                </Button>
+      <main className="mx-auto w-full max-w-lg px-4 py-12">
+        {verified ? (
+          <div role="status">
+            <h1 className="text-4xl font-extrabold">Identity verified</h1>
+            <p className="mt-2 text-muted-foreground">Your profile now has a bronze badge.</p>
+            <Link href="/dashboard" className="btn mt-8 w-full">Back to your dashboard</Link>
+          </div>
+        ) : (
+          <>
+            <h1 className="text-4xl font-extrabold">Verify your identity</h1>
+            <p className="mt-2 text-muted-foreground">
+              We send your NIN to an identity checking service and compare the record with the name on your profile. If
+              they match, your profile gets a bronze badge. The service is not always available, and a check can fail.
+            </p>
+            <form onSubmit={handleNinValidation} className="mt-8 space-y-5">
+              <div>
+                <label htmlFor="nin" className="mb-1.5 block text-sm font-semibold">National Identification Number (NIN)</label>
+                <input
+                  id="nin"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  maxLength={11}
+                  aria-describedby="nin-hint"
+                  className="field"
+                  value={nin}
+                  onChange={(e) => setNin(e.target.value)}
+                />
+                <p id="nin-hint" className="mt-1 text-sm text-muted-foreground">
+                  11 digits. AgriLoop keeps the last four digits and a coded fingerprint, not the full number. See the{' '}
+                  <Link href="/privacy" className="underline">privacy policy</Link>.
+                </p>
               </div>
-            )}
-
-            {step === 'NIN_VALIDATION' && (
-              <div className="space-y-4">
-                <div className="space-y-2">
-                  <Label>National Identification Number (NIN)</Label>
-                  <Input
-                    inputMode="numeric"
-                    placeholder="Enter 11-digit NIN"
-                    value={nin}
-                    onChange={(e) => setNin(e.target.value)}
-                    maxLength={11}
-                  />
-                </div>
-                <Button className="w-full font-bold h-11" onClick={handleNinValidation} disabled={loading}>
-                  {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                  Verify with Interswitch
-                </Button>
-                <Button variant="ghost" className="w-full" onClick={() => setStep('START')}>Back</Button>
-              </div>
-            )}
-
-            {step === 'SUCCESS' && (
-              <div className="text-center space-y-6 py-4">
-                <div className="mx-auto bg-green-100 w-20 h-20 rounded-full flex items-center justify-center">
-                  <CheckCircle2 className="text-green-600 h-12 w-12" />
-                </div>
-                <div className="space-y-2">
-                  <h3 className="text-2xl font-black">Success!</h3>
-                  <p className="text-muted-foreground">You are now a verified AgriLoop partner.</p>
-                </div>
-                <Button className="w-full font-bold h-11" onClick={() => router.push('/dashboard')}>
-                  Back to Dashboard
-                </Button>
-              </div>
-            )}
-          </CardContent>
-        </Card>
+              {error && <p role="alert" className="text-sm font-semibold text-destructive">{error}</p>}
+              <button type="submit" className="btn w-full" disabled={loading}>
+                {loading ? 'Checking' : 'Check my NIN'}
+              </button>
+              <Link href="/dashboard" className="btn-quiet w-full">Back to your dashboard</Link>
+            </form>
+          </>
+        )}
       </main>
-    </div>
+    </>
   );
 }

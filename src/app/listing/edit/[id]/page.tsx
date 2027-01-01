@@ -1,454 +1,361 @@
+'use client';
 
-"use client";
-
+import Link from 'next/link';
+import Image from 'next/image';
+import { useParams, useRouter } from 'next/navigation';
+import { useEffect, useRef, useState } from 'react';
+import { doc, updateDoc } from 'firebase/firestore';
 import Navbar from '@/components/layout/Navbar';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Textarea } from '@/components/ui/textarea';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { WASTE_TYPES, WASTE_CONDITIONS, QUALITY_GRADES } from '@/lib/constants';
-import { Sparkles, Loader2, MapPin, Package, TrendingUp, Camera, X, ShieldAlert, Lock } from 'lucide-react';
-import { useState, useRef, useEffect } from 'react';
+import { Texture } from '@/components/brand/Texture';
 import { generateListingDescription } from '@/ai/flows/ai-listing-description-generator';
 import { aiWasteValorizationSuggestion } from '@/ai/flows/ai-waste-valorization-suggestion';
+import { useDoc, useFirebase, useMemoFirebase, useUser } from '@/firebase';
 import { useToast } from '@/hooks/use-toast';
-import { useFirebase, useUser, useDoc, useMemoFirebase } from '@/firebase';
-import { doc } from 'firebase/firestore';
-import { useParams, useRouter } from 'next/navigation';
-import { updateDocumentNonBlocking } from '@/firebase/non-blocking-updates';
-import { UserProfile, Listing } from '@/types';
-import Image from 'next/image';
-import Link from 'next/link';
+import { QUALITY_GRADES, WASTE_CONDITIONS, WASTE_TYPES } from '@/lib/constants';
+import { textureFor } from '@/lib/materials';
+import type { Listing, UserProfile } from '@/types';
+
+// Photos are stored inside the listing document, which Firestore caps at 1 MB.
+const MAX_PHOTO_BYTES = 700 * 1024;
+
+type Suggestions = Awaited<ReturnType<typeof aiWasteValorizationSuggestion>>;
+
+interface Form {
+  id: string;
+  wasteType: string;
+  customType: string;
+  condition: Listing['condition'];
+  qualityGrade: Listing['qualityGrade'];
+  /** null until the seller types, so a sale made meanwhile is not overwritten. */
+  quantity: string | null;
+  minimum: string;
+  price: string;
+  address: string;
+  description: string;
+}
+
+/** An uploaded photo. Older listings stored random stock pictures, which are dropped. */
+const isPhoto = (src: string) => /^(data:image\/|https:\/\/)/.test(src) && !src.startsWith('https://picsum.photos/');
+
+function Notice({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <>
+      <Navbar />
+      <main className="mx-auto max-w-xl px-4 py-24 text-center">
+        <h1 className="text-3xl font-extrabold">{title}</h1>
+        <div className="mt-6">{children}</div>
+      </main>
+    </>
+  );
+}
 
 export default function EditListingPage() {
-  const { id } = useParams();
+  const { id } = useParams<{ id: string }>();
   const { toast } = useToast();
   const { firestore } = useFirebase();
   const { user, isUserLoading } = useUser();
   const router = useRouter();
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
 
   const listingRef = useMemoFirebase(() => {
     if (!firestore || !id) return null;
-    return doc(firestore, 'listings', id as string);
+    return doc(firestore, 'listings', id);
   }, [firestore, id]);
-
   const { data: listing, isLoading: listingLoading } = useDoc<Listing>(listingRef);
 
   const profileRef = useMemoFirebase(() => {
     if (!firestore || !user) return null;
     return doc(firestore, 'users', user.uid);
   }, [firestore, user]);
+  const { isLoading: profileLoading } = useDoc<UserProfile>(profileRef);
 
-  const { data: profile, isLoading: profileLoading } = useDoc<UserProfile>(profileRef);
-  
-  const [loading, setLoading] = useState(false);
+  // The hook says "not loading" on the first render, before it subscribes.
+  const [watched, setWatched] = useState<object | null>(null);
+  useEffect(() => setWatched(listingRef), [listingRef]);
+
+  const [form, setForm] = useState<Form | null>(null);
+  /** undefined: unchanged. null: removed. */
+  const [newPhoto, setNewPhoto] = useState<string | null | undefined>(undefined);
+  const [aiBusy, setAiBusy] = useState<'description' | 'price' | null>(null);
   const [updating, setUpdating] = useState(false);
-  const [previewImage, setPreviewImage] = useState<string | null>(null);
-  const [isOtherType, setIsOtherType] = useState(false);
-  const [customType, setCustomType] = useState('');
-  
-  const [formData, setFormData] = useState({
-    wasteType: '' as any,
-    condition: 'dried' as any,
-    quantityKg: 0,
-    qualityGrade: 'standard' as any,
-    locationAddress: '',
-    description: '',
-    pricePerKg: 0,
-    moqKg: 100
-  });
+  const [suggestions, setSuggestions] = useState<Suggestions | null>(null);
+  const [error, setError] = useState('');
 
-  const [suggestions, setSuggestions] = useState<any>(null);
-
+  // Fill the form once per listing; later snapshots must not undo what the seller typed.
   useEffect(() => {
-    if (listing) {
-      setFormData({
-        wasteType: listing.wasteType,
-        condition: listing.condition,
-        quantityKg: listing.quantityKg,
-        qualityGrade: listing.qualityGrade,
-        locationAddress: listing.locationAddress,
-        description: listing.description || '',
-        pricePerKg: listing.pricePerKg,
-        moqKg: listing.moqKg
-      });
-      
-      const isKnownType = WASTE_TYPES.some(t => t.value === listing.wasteType);
-      if (!isKnownType && listing.wasteType !== 'other') {
-        setIsOtherType(true);
-        setCustomType(listing.wasteTypeLabel);
-      } else if (listing.wasteType === 'other') {
-        setIsOtherType(true);
-        setCustomType(listing.wasteTypeLabel);
-      }
-      
-      if (listing.images && listing.images.length > 0) {
-        setPreviewImage(listing.images[0]);
-      }
-    }
-  }, [listing]);
+    if (!listing || listing.id !== id || form?.id === id) return;
+    const known = WASTE_TYPES.some((t) => t.value === listing.wasteType && t.value !== 'other');
+    setForm({
+      id: listing.id,
+      wasteType: known ? listing.wasteType : 'other',
+      customType: known ? '' : listing.wasteTypeLabel,
+      condition: listing.condition,
+      qualityGrade: listing.qualityGrade,
+      quantity: null,
+      minimum: String(listing.moqKg ?? ''),
+      price: String(listing.pricePerKg),
+      address: listing.locationAddress,
+      description: listing.description || '',
+    });
+    setNewPhoto(undefined);
+  }, [listing, id, form?.id]);
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      if (file.size > 2 * 1024 * 1024) {
-        toast({ 
-          variant: "destructive", 
-          title: "File too large", 
-          description: "Please select an image smaller than 2MB." 
-        });
-        return;
-      }
-
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setPreviewImage(reader.result as string);
-      };
-      reader.readAsDataURL(file);
-    }
-  };
-
-  const effectiveWasteType = isOtherType ? 'other' : formData.wasteType;
-  const effectiveTypeLabel = isOtherType ? customType : (WASTE_TYPES.find(t => t.value === formData.wasteType)?.label || '');
-
-  const handleAiDescription = async () => {
-    if (!effectiveWasteType || !formData.quantityKg) {
-      toast({ title: "Details required", description: "Please provide waste type and quantity first." });
-      return;
-    }
-    setLoading(true);
-    try {
-      const result = await generateListingDescription({
-        wasteType: effectiveTypeLabel,
-        condition: formData.condition,
-        quantityKg: Number(formData.quantityKg)
-      });
-      setFormData(prev => ({ ...prev, description: result.description }));
-      toast({ title: "AI Generated", description: "Listing description is ready." });
-    } catch (error) {
-      toast({ variant: "destructive", title: "AI Error", description: "Could not generate description." });
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleAiPricing = async () => {
-    if (!effectiveWasteType || !formData.locationAddress) {
-      toast({ title: "Details required", description: "Waste type and location are needed for market analysis." });
-      return;
-    }
-    setLoading(true);
-    try {
-      const result = await aiWasteValorizationSuggestion({
-        wasteTypeLabel: effectiveTypeLabel,
-        condition: formData.condition,
-        quantityKg: Number(formData.quantityKg),
-        qualityGrade: formData.qualityGrade,
-        locationAddress: formData.locationAddress,
-        description: formData.description
-      });
-      setSuggestions(result);
-      toast({ title: "Suggestions Ready", description: "Check out the pricing and use cases suggested." });
-    } catch (error) {
-      toast({ variant: "destructive", title: "AI Error", description: "Could not fetch market suggestions." });
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleUpdate = async () => {
-    if (!user || !listingRef || !listing) return;
-
-    if (listing.sellerId !== user.uid) {
-      toast({ variant: "destructive", title: "Unauthorized", description: "You can only edit your own listings." });
-      return;
-    }
-
-    if (!effectiveWasteType || !formData.pricePerKg || !formData.locationAddress) {
-      toast({ variant: "destructive", title: "Missing Fields", description: "Please fill in all required fields." });
-      return;
-    }
-
-    setUpdating(true);
-    
-    const listingUpdateData = {
-      wasteType: effectiveWasteType,
-      wasteTypeLabel: effectiveTypeLabel,
-      condition: formData.condition,
-      quantityKg: Number(formData.quantityKg),
-      pricePerKg: Number(formData.pricePerKg),
-      totalPrice: Number(formData.pricePerKg) * Number(formData.quantityKg),
-      moqKg: Number(formData.moqKg),
-      qualityGrade: formData.qualityGrade,
-      locationAddress: formData.locationAddress,
-      description: formData.description,
-      images: previewImage ? [previewImage] : (listing.images || []),
-      updatedAt: new Date().toISOString(),
-    };
-
-    updateDocumentNonBlocking(listingRef, listingUpdateData);
-    
-    toast({ title: "Success!", description: "Your listing has been updated." });
-    router.push('/dashboard');
-  };
-
-  if (isUserLoading || profileLoading || listingLoading) {
+  if (isUserLoading || listingLoading || watched !== listingRef || (user && profileLoading)) {
     return (
-      <div className="flex h-screen items-center justify-center">
-        <Loader2 className="h-12 w-12 animate-spin text-primary" />
-      </div>
+      <>
+        <Navbar />
+        <p role="status" className="p-24 text-center">Loading</p>
+      </>
     );
   }
 
   if (!user) {
     return (
-      <div className="min-h-screen bg-background flex flex-col">
-        <Navbar />
-        <main className="flex-1 flex flex-col items-center justify-center p-4 text-center space-y-6">
-          <div className="bg-muted rounded-full p-6">
-            <Lock className="h-12 w-12 text-muted-foreground" />
-          </div>
-          <div className="space-y-2">
-            <h1 className="text-2xl font-black">Login Required</h1>
-            <p className="text-muted-foreground">Sign in to manage your listings.</p>
-          </div>
-          <Button asChild><Link href="/login">Sign In</Link></Button>
-        </main>
-      </div>
+      <Notice title="Log in to edit your listings">
+        <Link href="/login" className="btn">Log in</Link>
+      </Notice>
     );
   }
 
-  if (listing && listing.sellerId !== user.uid) {
+  if (!listing) {
     return (
-      <div className="min-h-screen bg-background flex flex-col">
-        <Navbar />
-        <main className="flex-1 flex flex-col items-center justify-center p-4 text-center space-y-6">
-          <div className="bg-destructive/10 rounded-full p-6">
-            <ShieldAlert className="h-12 w-12 text-destructive" />
-          </div>
-          <div className="space-y-2">
-            <h1 className="text-2xl font-black">Unauthorized</h1>
-            <p className="text-muted-foreground">You don't have permission to edit this listing.</p>
-          </div>
-          <Button asChild variant="outline"><Link href="/dashboard">Back to Dashboard</Link></Button>
-        </main>
-      </div>
+      <Notice title="We could not find that listing">
+        <Link href="/dashboard" className="btn">Go to your dashboard</Link>
+      </Notice>
     );
   }
+
+  if (listing.sellerId !== user.uid) {
+    return (
+      <Notice title="This is not your listing">
+        <Link href="/dashboard" className="btn">Go to your dashboard</Link>
+      </Notice>
+    );
+  }
+
+  if (!form) return <p role="status" className="p-24 text-center">Loading</p>;
+
+  const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm((f) => (f ? { ...f, [key]: value } : f));
+  const isOther = form.wasteType === 'other';
+  const typeLabel = isOther ? form.customType.trim() : (WASTE_TYPES.find((t) => t.value === form.wasteType)?.label ?? '');
+  const quantity = form.quantity ?? String(listing.quantityKg);
+  const storedPhoto = (listing.images ?? []).find(isPhoto);
+  const photo = newPhoto === undefined ? storedPhoto : newPhoto;
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/') || file.size > MAX_PHOTO_BYTES) {
+      toast({ variant: 'destructive', title: 'Photo not added', description: 'Choose an image of 700 KB or less.' });
+      return;
+    }
+    const reader = new FileReader();
+    reader.onloadend = () => setNewPhoto(reader.result as string);
+    reader.readAsDataURL(file);
+  };
+
+  const handleAiDescription = async () => {
+    if (!typeLabel || !(Number(quantity) > 0)) {
+      toast({ title: 'Details needed', description: 'Add the material and quantity first.' });
+      return;
+    }
+    setAiBusy('description');
+    try {
+      const result = await generateListingDescription({
+        wasteType: typeLabel,
+        condition: form.condition,
+        quantityKg: Number(quantity),
+      });
+      set('description', result.description);
+    } catch {
+      toast({ variant: 'destructive', title: 'AI error', description: 'Could not write a description.' });
+    } finally {
+      setAiBusy(null);
+    }
+  };
+
+  const handleAiPricing = async () => {
+    if (!typeLabel || !form.address.trim() || !(Number(quantity) >= 1)) {
+      toast({ title: 'Details needed', description: 'Add the material, quantity and pickup address first.' });
+      return;
+    }
+    setAiBusy('price');
+    try {
+      setSuggestions(
+        await aiWasteValorizationSuggestion({
+          wasteTypeLabel: typeLabel,
+          condition: form.condition,
+          quantityKg: Math.round(Number(quantity)),
+          qualityGrade: form.qualityGrade,
+          locationAddress: form.address,
+          description: form.description,
+        }),
+      );
+    } catch {
+      toast({ variant: 'destructive', title: 'AI error', description: 'Could not get a price suggestion.' });
+    } finally {
+      setAiBusy(null);
+    }
+  };
+
+  const handleUpdate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!listingRef) return;
+
+    const quantityKg = Number(quantity);
+    const moqKg = Number(form.minimum);
+    const pricePerKg = Number(form.price);
+    if (!typeLabel) return setError('Choose the material you are selling.');
+    if (!(quantityKg > 0 && moqKg > 0 && pricePerKg > 0)) {
+      return setError('Enter a quantity, smallest order and price above zero.');
+    }
+    if (moqKg > quantityKg) return setError('The smallest order cannot be more than you have.');
+    if (!form.address.trim()) return setError('Enter the pickup address.');
+    setError('');
+    setUpdating(true);
+
+    try {
+      await updateDoc(listingRef, {
+        wasteType: form.wasteType,
+        wasteTypeLabel: typeLabel,
+        condition: form.condition,
+        quantityKg,
+        pricePerKg,
+        totalPrice: pricePerKg * quantityKg,
+        moqKg,
+        qualityGrade: form.qualityGrade,
+        locationAddress: form.address.trim(),
+        description: form.description,
+        images: newPhoto === undefined ? (listing.images ?? []).filter(isPhoto) : newPhoto ? [newPhoto] : [],
+        updatedAt: new Date().toISOString(),
+      });
+      toast({ title: 'Listing updated' });
+      router.push('/dashboard');
+    } catch {
+      setError('We could not save your changes. Check the details and try again.');
+      setUpdating(false);
+    }
+  };
 
   return (
-    <div className="min-h-screen bg-background">
+    <>
       <Navbar />
-      <main className="container mx-auto max-w-4xl px-4 py-8">
-        <div className="mb-8">
-          <h1 className="text-3xl font-black">Edit Listing</h1>
-          <p className="text-muted-foreground">Update your waste product details.</p>
-        </div>
+      <main className="mx-auto grid w-full max-w-5xl gap-10 px-4 py-10 lg:grid-cols-[1fr_320px]">
+        <form onSubmit={handleUpdate} noValidate className="min-w-0 space-y-5">
+          <h1 className="text-4xl font-extrabold">Edit listing</h1>
 
-        <div className="grid gap-8 lg:grid-cols-[1fr_300px]">
-          <div className="space-y-6">
-            <Card className="border-none shadow-md">
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <Package className="h-5 w-5 text-primary" />
-                  Product Information
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="space-y-2">
-                  <Label>Product Photo</Label>
-                  <div 
-                    onClick={() => fileInputRef.current?.click()}
-                    className="relative flex aspect-video w-full cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-muted-foreground/25 bg-muted/50 transition-colors hover:bg-muted/80"
-                  >
-                    {previewImage ? (
-                      <>
-                        <Image 
-                          src={previewImage} 
-                          alt="Preview" 
-                          fill 
-                          className="rounded-2xl object-cover" 
-                        />
-                        <Button 
-                          size="icon" 
-                          variant="destructive" 
-                          className="absolute right-2 top-2 h-8 w-8 rounded-full shadow-lg"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setPreviewImage(null);
-                          }}
-                        >
-                          <X className="h-4 w-4" />
-                        </Button>
-                      </>
-                    ) : (
-                      <div className="flex flex-col items-center gap-2 text-muted-foreground">
-                        <Camera className="h-10 w-10 opacity-50" />
-                        <p className="text-sm font-bold">Upload new photo</p>
-                      </div>
-                    )}
-                    <input type="file" ref={fileInputRef} className="hidden" accept="image/*" onChange={handleFileChange} />
-                  </div>
-                </div>
+          {listing.status === 'sold' && (
+            <p className="rounded-xl border-2 border-accent p-4">
+              This listing is marked sold out, so buyers cannot order it. Saving changes here does not reopen it. To sell more, create a new listing.
+            </p>
+          )}
 
-                <div className="grid gap-4 md:grid-cols-2">
-                  <div className="space-y-2">
-                    <Label>Waste Type</Label>
-                    <Select value={formData.wasteType} onValueChange={(v) => {
-                      if (v === 'other') {
-                        setIsOtherType(true);
-                        setFormData(p => ({ ...p, wasteType: 'other' }));
-                      } else {
-                        setIsOtherType(false);
-                        setFormData(p => ({ ...p, wasteType: v }));
-                      }
-                    }}>
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select type" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {WASTE_TYPES.map(t => (
-                          <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    {isOtherType && (
-                      <div className="mt-3">
-                        <Input 
-                          placeholder="Specify Waste Type"
-                          value={customType}
-                          onChange={(e) => setCustomType(e.target.value)}
-                        />
-                      </div>
-                    )}
-                  </div>
-                  <div className="space-y-2">
-                    <Label>Condition</Label>
-                    <Select value={formData.condition} onValueChange={(v) => setFormData(p => ({ ...p, condition: v as any }))}>
-                      <SelectTrigger>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {WASTE_CONDITIONS.map(c => (
-                          <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
-
-                <div className="grid gap-4 md:grid-cols-2">
-                  <div className="space-y-2">
-                    <Label>Quantity (KG)</Label>
-                    <Input 
-                      type="number" 
-                      value={formData.quantityKg || ''}
-                      onChange={(e) => setFormData(p => ({ ...p, quantityKg: Number(e.target.value) }))}
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label>Quality Grade</Label>
-                    <Select value={formData.qualityGrade} onValueChange={(v) => setFormData(p => ({ ...p, qualityGrade: v as any }))}>
-                      <SelectTrigger>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {QUALITY_GRADES.map(q => (
-                          <SelectItem key={q.value} value={q.value}>{q.label}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
-
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <Label>Description</Label>
-                    <Button 
-                      variant="ghost" 
-                      size="sm" 
-                      onClick={handleAiDescription}
-                      disabled={loading}
-                      className="text-primary"
-                    >
-                      {loading ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3 mr-1" />}
-                      Re-generate Description
-                    </Button>
-                  </div>
-                  <Textarea 
-                    className="min-h-[120px]"
-                    value={formData.description}
-                    onChange={(e) => setFormData(p => ({ ...p, description: e.target.value }))}
-                  />
-                </div>
-              </CardContent>
-            </Card>
-
-            <Card className="border-none shadow-md">
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <MapPin className="h-5 w-5 text-primary" />
-                  Location & Pricing
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="space-y-2">
-                  <Label>Pickup Address</Label>
-                  <Input 
-                    value={formData.locationAddress}
-                    onChange={(e) => setFormData(p => ({ ...p, locationAddress: e.target.value }))}
-                  />
-                </div>
-                
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <Label>Price per KG (₦)</Label>
-                    <Button variant="ghost" size="sm" onClick={handleAiPricing} disabled={loading} className="text-accent">
-                      {loading ? <Loader2 className="h-3 w-3 animate-spin" /> : <TrendingUp className="h-3 w-3 mr-1" />}
-                      Market Suggestions
-                    </Button>
-                  </div>
-                  <Input 
-                    type="number" 
-                    value={formData.pricePerKg || ''}
-                    onChange={(e) => setFormData(p => ({ ...p, pricePerKg: Number(e.target.value) }))}
-                  />
-                </div>
-              </CardContent>
-            </Card>
-
-            <div className="flex justify-end gap-4">
-               <Button variant="outline" onClick={() => router.back()}>Cancel</Button>
-               <Button 
-                className="px-10 font-bold" 
-                onClick={handleUpdate}
-                disabled={updating}
-               >
-                 {updating && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                 Update Listing
-               </Button>
+          <div>
+            <p className="text-sm font-semibold">Photo (optional, up to 700 KB)</p>
+            <div className="mt-1 flex flex-wrap gap-3">
+              <button type="button" className="btn-quiet" onClick={() => fileInput.current?.click()}>
+                {photo ? 'Change photo' : 'Add a photo'}
+              </button>
+              {photo && (
+                <button type="button" className="text-sm underline" onClick={() => setNewPhoto(null)}>Remove photo</button>
+              )}
+              <input ref={fileInput} type="file" accept="image/*" className="hidden" onChange={handleFileChange} />
             </div>
           </div>
 
-          <aside className="space-y-6">
+          <label className="block text-sm font-semibold">
+            Material
+            <select className="field mt-1 font-normal" value={form.wasteType} onChange={(e) => set('wasteType', e.target.value)}>
+              {WASTE_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+            </select>
+          </label>
+          {isOther && (
+            <label className="block text-sm font-semibold">
+              Name of the material
+              <input className="field mt-1 font-normal" maxLength={120} value={form.customType} onChange={(e) => set('customType', e.target.value)} />
+            </label>
+          )}
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="block text-sm font-semibold">
+              Condition
+              <select className="field mt-1 font-normal" value={form.condition} onChange={(e) => set('condition', e.target.value as Listing['condition'])}>
+                {WASTE_CONDITIONS.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+              </select>
+            </label>
+            <label className="block text-sm font-semibold">
+              Quality grade
+              <select className="field mt-1 font-normal" value={form.qualityGrade} onChange={(e) => set('qualityGrade', e.target.value as Listing['qualityGrade'])}>
+                {QUALITY_GRADES.map((q) => <option key={q.value} value={q.value}>{q.label}</option>)}
+              </select>
+            </label>
+            <label className="block text-sm font-semibold">
+              How much you have (kg)
+              <input type="number" inputMode="decimal" min="0" className="field mt-1 font-normal" value={quantity} onChange={(e) => set('quantity', e.target.value)} />
+            </label>
+            <label className="block text-sm font-semibold">
+              Smallest order (kg)
+              <input type="number" inputMode="decimal" min="0" className="field mt-1 font-normal" value={form.minimum} onChange={(e) => set('minimum', e.target.value)} />
+            </label>
+          </div>
+
+          <label className="block text-sm font-semibold">
+            Pickup address
+            <input className="field mt-1 font-normal" autoComplete="street-address" value={form.address} onChange={(e) => set('address', e.target.value)} />
+          </label>
+
+          <div>
+            <label className="block text-sm font-semibold">
+              Price per kg (₦)
+              <input type="number" inputMode="decimal" min="0" className="field mt-1 font-normal" value={form.price} onChange={(e) => set('price', e.target.value)} />
+            </label>
+            <button type="button" className="mt-1 text-sm underline disabled:opacity-50" disabled={!!aiBusy} onClick={handleAiPricing}>
+              {aiBusy === 'price' ? 'Getting a suggestion' : 'Ask AI for a price suggestion'}
+            </button>
             {suggestions && (
-              <Card className="border-none bg-primary text-primary-foreground shadow-lg">
-                <CardHeader><CardTitle className="text-lg">Value-Added Uses</CardTitle></CardHeader>
-                <CardContent>
-                  <ul className="space-y-3 text-sm">
-                    {suggestions.valueAddedUses.map((use: string, idx: number) => (
-                      <li key={idx} className="flex gap-2"><span className="font-bold opacity-60">{idx+1}.</span> {use}</li>
-                    ))}
-                  </ul>
-                </CardContent>
-              </Card>
+              <div role="status" className="mt-3 rounded-xl bg-muted p-4 text-sm">
+                <p className="font-semibold">AI suggestion: {suggestions.suggestedPriceRangePerKg} per kg</p>
+                <p className="mt-1">{suggestions.marketTrendsSummary}</p>
+                <p className="mt-2 font-semibold">Possible uses</p>
+                <ul className="list-disc pl-5">
+                  {suggestions.valueAddedUses.map((use) => <li key={use}>{use}</li>)}
+                </ul>
+                <p className="mt-2 text-muted-foreground">This is generated text, not market data. Check it before you rely on it.</p>
+              </div>
             )}
-          </aside>
-        </div>
+          </div>
+
+          <div>
+            <label className="block text-sm font-semibold">
+              Notes for buyers
+              <textarea className="field mt-1 font-normal" rows={5} value={form.description} onChange={(e) => set('description', e.target.value)} />
+            </label>
+            <button type="button" className="mt-1 text-sm underline disabled:opacity-50" disabled={!!aiBusy} onClick={handleAiDescription}>
+              {aiBusy === 'description' ? 'Writing' : 'Write a new draft with AI'}
+            </button>
+          </div>
+
+          {error && <p role="alert" className="text-destructive">{error}</p>}
+          <div className="flex flex-wrap gap-3">
+            <button type="submit" className="btn" disabled={updating}>{updating ? 'Saving' : 'Save changes'}</button>
+            <button type="button" className="btn-quiet" onClick={() => router.back()}>Cancel</button>
+          </div>
+        </form>
+
+        <aside className="self-start overflow-hidden rounded-xl border border-border bg-card" aria-label="Preview">
+          {photo ? (
+            <div className="relative h-44 w-full">
+              <Image src={photo} alt="Listing photo" fill unoptimized className="object-cover" />
+            </div>
+          ) : (
+            <div aria-hidden>
+              <Texture material={textureFor(form.wasteType)} seed={listing.id} className="h-44 w-full" />
+            </div>
+          )}
+          <p className="break-words p-4 font-headline text-lg font-bold">{typeLabel || 'Your material'}</p>
+        </aside>
       </main>
-    </div>
+    </>
   );
 }

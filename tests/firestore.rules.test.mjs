@@ -143,3 +143,16 @@ test('checkouts are never readable or writable by clients', async () => {
   await assertFails(getDoc(doc(asUser('buyer1'), 'checkouts', 'AGR1700000000ABCDEF12')));
   await assertFails(setDoc(doc(asUser('buyer1'), 'checkouts', 'AGR1700000000ABCDEF99'), { buyerId: 'buyer1', status: 'paid' }));
 });
+
+// ---- Badges ----
+
+const listing = { sellerId: 'seller1', status: 'active', wasteTypeLabel: 'Rice husk', pricePerKg: 100, quantityKg: 500, moqKg: 50 };
+
+test('a seller cannot give a listing a badge they were not awarded', async () => {
+  await assertFails(setDoc(doc(asUser('seller1'), 'listings', 'L2'), { ...listing, sellerBadge: 'gold' }));
+  await assertFails(updateDoc(doc(asUser('seller1'), 'listings', 'L1'), { sellerBadge: 'gold' }));
+});
+
+test('a seller can publish with no badge', async () => {
+  await assertSucceeds(setDoc(doc(asUser('seller1'), 'listings', 'L3'), { ...listing, sellerBadge: 'none' }));
+});

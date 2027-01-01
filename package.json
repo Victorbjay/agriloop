@@ -10,6 +10,7 @@
     "start": "next start",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
+    "ops:report": "node scripts/ops-report.mjs",
     "migrate:profiles": "node scripts/migrate-private-profiles.mjs",
     "test:payments": "firebase emulators:exec --only firestore --project agriloop-payments-test \"vitest run\"",
     "test:migration": "firebase emulators:exec --only firestore --project agriloop-migration-test \"node --test tests/migrate-private-profiles.test.mjs\"",
