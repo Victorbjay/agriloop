@@ -19,6 +19,7 @@ import {
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
 import { cancelOrderAction } from '@/app/actions/checkout';
+import { unwrap } from '@/lib/action-result';
 import { useFirebase, useMemoFirebase, useUser } from '@/firebase';
 import { useToast } from '@/hooks/use-toast';
 import { naira, textureFor, weight } from '@/lib/materials';
@@ -188,7 +189,7 @@ export default function OrderDetailPage() {
   const cancel = async () => {
     setBusy(true);
     try {
-      await cancelOrderAction({ idToken: await user.getIdToken(), orderId: order.id });
+      unwrap(await cancelOrderAction({ idToken: await user.getIdToken(), orderId: order.id }));
       toast({ title: 'Order cancelled', description: 'A refund to the buyer has been recorded.' });
     } catch (error) {
       toast({

@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import Navbar from '@/components/layout/Navbar';
 import { useUser } from '@/firebase';
 import { verifyNinAction } from '@/app/actions/profile';
+import { unwrap } from '@/lib/action-result';
 
 export default function VerificationPage() {
   const { user, isUserLoading } = useUser();
@@ -33,7 +34,7 @@ export default function VerificationPage() {
     setLoading(true);
     try {
       const idToken = await user.getIdToken();
-      const result = await verifyNinAction({ idToken, nin: trimmedNin });
+      const result = unwrap(await verifyNinAction({ idToken, nin: trimmedNin }));
       if (result.verified) {
         setVerified(true);
       } else {

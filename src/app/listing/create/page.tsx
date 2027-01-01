@@ -75,7 +75,7 @@ export default function CreateListingPage() {
     }
     setAiBusy('description');
     try {
-      const result = await generateListingDescription({ wasteType: typeLabel, condition, quantityKg: Number(quantity) });
+      const result = await generateListingDescription({ wasteType: typeLabel, condition, quantityKg: Number(quantity) }, (await user?.getIdToken()) ?? '');
       setDescription(result.description);
     } catch {
       toast({ variant: 'destructive', title: 'AI error', description: 'Could not write a description.' });
@@ -99,7 +99,7 @@ export default function CreateListingPage() {
           qualityGrade,
           locationAddress: address,
           description,
-        }),
+        }, (await user?.getIdToken()) ?? ''),
       );
     } catch {
       toast({ variant: 'destructive', title: 'AI error', description: 'Could not get a price suggestion.' });

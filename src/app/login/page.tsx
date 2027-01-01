@@ -7,6 +7,8 @@ import { GoogleAuthProvider, sendPasswordResetEmail, signInWithEmailAndPassword,
 import Navbar from '@/components/layout/Navbar';
 import { useFirebase } from '@/firebase';
 import { useToast } from '@/hooks/use-toast';
+import { createProfileAction } from '@/app/actions/profile';
+import { unwrap } from '@/lib/action-result';
 
 const codeOf = (error: unknown) =>
   typeof error === 'object' && error !== null && 'code' in error ? String((error as { code: unknown }).code) : '';
@@ -92,7 +94,16 @@ export default function LoginPage() {
     setLoading(true);
     const provider = new GoogleAuthProvider();
     try {
-      await signInWithPopup(auth, provider);
+      const { user } = await signInWithPopup(auth, provider);
+      const [firstName, ...rest] = (user.displayName ?? '').split(' ');
+      // Does nothing if the profile already exists.
+      unwrap(await createProfileAction({
+        idToken: await user.getIdToken(),
+        role: 'buyer',
+        firstName: firstName || 'Member',
+        lastName: rest.join(' '),
+        phone: '',
+      }));
       toast({ title: 'Signed in with Google', description: 'Welcome back.' });
       router.push('/dashboard');
     } catch (err) {

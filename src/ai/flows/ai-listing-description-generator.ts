@@ -11,6 +11,7 @@
 
 import {ai} from '@/ai/genkit';
 import {z} from 'genkit';
+import {requireCaller} from '@/lib/server/auth';
 
 const GenerateListingDescriptionInputSchema = z.object({
   wasteType: z
@@ -33,8 +34,10 @@ export type GenerateListingDescriptionOutput = z.infer<
 >;
 
 export async function generateListingDescription(
-  input: GenerateListingDescriptionInput
+  input: GenerateListingDescriptionInput,
+  idToken: string
 ): Promise<GenerateListingDescriptionOutput> {
+  await requireCaller(idToken);
   return generateListingDescriptionFlow(input);
 }
 

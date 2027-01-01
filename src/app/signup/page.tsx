@@ -7,6 +7,7 @@ import { createUserWithEmailAndPassword, signInWithPopup, GoogleAuthProvider } f
 import Navbar from '@/components/layout/Navbar';
 import { useFirebase } from '@/firebase';
 import { createProfileAction, verifyNinAction } from '@/app/actions/profile';
+import { unwrap } from '@/lib/action-result';
 
 type SignupStep = 'BASIC' | 'ROLE' | 'NIN_VALIDATION' | 'SUCCESS';
 
@@ -68,15 +69,19 @@ export default function SignupPage() {
 
   /** Create the auth account and its server-side profile. Used for every signup path. */
   const createAccountAndProfile = async (chosenRole: 'seller' | 'buyer') => {
-    const credential = await createUserWithEmailAndPassword(auth, formData.email, formData.password);
-    const idToken = await credential.user.getIdToken();
-    await createProfileAction({
-      idToken,
+    // A retry after a failed profile step finds the account already signed in.
+    const signedIn = auth.currentUser;
+    const user =
+      signedIn?.email?.toLowerCase() === formData.email.trim().toLowerCase()
+        ? signedIn
+        : (await createUserWithEmailAndPassword(auth, formData.email, formData.password)).user;
+    unwrap(await createProfileAction({
+      idToken: await user.getIdToken(),
       role: chosenRole,
       firstName: formData.firstName,
       lastName: formData.lastName,
       phone: formData.phone,
-    });
+    }));
   };
 
   const handleRoleSelection = async (e: React.FormEvent) => {
@@ -112,20 +117,14 @@ export default function SignupPage() {
     setLoading(true);
     try {
       const idToken = await auth.currentUser.getIdToken();
-      const result = await verifyNinAction({ idToken, nin: trimmedNin });
+      const result = unwrap(await verifyNinAction({ idToken, nin: trimmedNin }));
       if (result.verified) {
         setStep('SUCCESS');
       } else {
         setError(result.message);
       }
     } catch (err) {
-      const message = messageOf(err);
-      // Production builds replace server error text with a generic notice.
-      setError(
-        message.includes('Server Components render')
-          ? 'We could not complete the check, so you are not verified. You can try again later.'
-          : message,
-      );
+      setError(messageOf(err));
     } finally {
       setLoading(false);
     }
@@ -140,13 +139,13 @@ export default function SignupPage() {
       const nameParts = result.user.displayName?.split(' ') || ['', ''];
       const idToken = await result.user.getIdToken();
       // Google sign-up starts as a buyer. Sellers verify their NIN from the verify page.
-      await createProfileAction({
+      unwrap(await createProfileAction({
         idToken,
         role: 'buyer',
-        firstName: nameParts[0] ?? '',
+        firstName: nameParts[0] || 'Member',
         lastName: nameParts.slice(1).join(' '),
         phone: '',
-      });
+      }));
       router.push('/dashboard');
     } catch (err) {
       setError(messageOf(err));

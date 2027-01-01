@@ -9,6 +9,7 @@
 
 import {ai} from '@/ai/genkit';
 import {z} from 'genkit';
+import {requireCaller} from '@/lib/server/auth';
 
 // Input Schema
 const AiWasteValorizationSuggestionInputSchema = z.object({
@@ -54,6 +55,10 @@ const aiWasteValorizationSuggestionFlow = ai.defineFlow(
 );
 
 // Wrapper function for external calls
-export async function aiWasteValorizationSuggestion(input: AiWasteValorizationSuggestionInput): Promise<AiWasteValorizationSuggestionOutput> {
+export async function aiWasteValorizationSuggestion(
+  input: AiWasteValorizationSuggestionInput,
+  idToken: string
+): Promise<AiWasteValorizationSuggestionOutput> {
+  await requireCaller(idToken);
   return aiWasteValorizationSuggestionFlow(input);
 }

@@ -2,6 +2,7 @@ import 'server-only';
 import { createHmac } from 'crypto';
 import { getIdentityAccessToken, identityConfig } from './interswitch-identity';
 import { requireEnv, isProduction } from './env';
+import { UserError } from './errors';
 
 export interface NinCheck {
   matched: boolean;
@@ -67,7 +68,9 @@ async function fetchNinRecord(nin: string): Promise<NinRecord | null> {
     cache: 'no-store',
     signal: AbortSignal.timeout(10000),
   });
-  if (!res.ok) return null;
+  if (res.status === 404) return null;
+  // Any other refusal is our problem, not proof that the NIN does not exist.
+  if (!res.ok) throw new Error(`Identity service answered HTTP ${res.status}`);
   const data = (await res.json()) as Partial<NinRecord> & { valid?: boolean };
   if (!data.firstName || !data.lastName) return null;
   return { firstName: data.firstName, lastName: data.lastName };
@@ -95,7 +98,7 @@ export async function checkNin(
     record = await fetchNinRecord(nin);
   } catch (error) {
     console.error('Identity service error', error instanceof Error ? error.name : 'unknown');
-    throw new Error('We could not reach the identity service. Please try again shortly.');
+    throw new UserError('We could not reach the identity service. Please try again shortly.');
   }
 
   if (!record) {

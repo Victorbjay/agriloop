@@ -1,5 +1,6 @@
 import 'server-only';
 import { adminDb } from './firebase-admin';
+import { UserError } from '@/lib/server/errors';
 import { sendRefund } from './refunds';
 
 /**
@@ -14,11 +15,11 @@ export async function cancelOrder(orderId: string, callerId: string): Promise<vo
   await db.runTransaction(async (tx) => {
     const order = (await tx.get(orderRef)).data();
     if (!order || (order.buyerId !== callerId && order.sellerId !== callerId)) {
-      throw new Error('We could not find that order.');
+      throw new UserError('We could not find that order.');
     }
     const isSeller = order.sellerId === callerId;
     const allowed = order.status === 'payment_held' || (isSeller && order.status === 'seller_confirmed');
-    if (!allowed) throw new Error('This order can no longer be cancelled.');
+    if (!allowed) throw new UserError('This order can no longer be cancelled.');
 
     const listingRef = db.collection('listings').doc(order.listingId);
     const listing = (await tx.get(listingRef)).data();

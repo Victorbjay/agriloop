@@ -1,5 +1,6 @@
 import 'server-only';
 import { adminAuth } from './firebase-admin';
+import { UserError } from './errors';
 
 export interface Caller {
   uid: string;
@@ -13,11 +14,11 @@ export interface Caller {
  */
 export async function requireCaller(idToken: unknown): Promise<Caller> {
   if (typeof idToken !== 'string' || idToken.length === 0) {
-    throw new Error('You need to be signed in to do that.');
+    throw new UserError('You need to be signed in to do that.');
   }
   const decoded = await adminAuth().verifyIdToken(idToken, true);
   if (!decoded.email) {
-    throw new Error('Your account has no email address.');
+    throw new UserError('Your account has no email address.');
   }
   return { uid: decoded.uid, email: decoded.email };
 }

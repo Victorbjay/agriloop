@@ -58,7 +58,8 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       }
       
       toast({ title: "Added to Cart", description: `${quantity}kg of ${listing.wasteTypeLabel} added to your selection.` });
-      return [...prev, { ...listing, quantity }];
+      // Photos can be large inline data; the cart does not need them.
+      return [...prev, { ...listing, images: [], quantity }];
     });
   };
 

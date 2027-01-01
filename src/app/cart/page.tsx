@@ -6,6 +6,7 @@ import { useState } from 'react';
 import Navbar from '@/components/layout/Navbar';
 import { Texture } from '@/components/brand/Texture';
 import { createCheckoutAction } from '@/app/actions/checkout';
+import { unwrap } from '@/lib/action-result';
 import { useCart } from '@/context/cart-context';
 import { useUser } from '@/firebase';
 import { useToast } from '@/hooks/use-toast';
@@ -27,10 +28,10 @@ export default function CartPage() {
     try {
       const idToken = await user.getIdToken();
       // The server prices the cart; only IDs and quantities are sent.
-      const { url } = await createCheckoutAction({
+      const { url } = unwrap(await createCheckoutAction({
         idToken,
         items: items.map((item) => ({ listingId: item.id, quantityKg: item.quantity })),
-      });
+      }));
       window.location.assign(url);
     } catch (error) {
       toast({

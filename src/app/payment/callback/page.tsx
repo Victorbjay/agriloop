@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import Navbar from '@/components/layout/Navbar';
 import { confirmCheckoutAction } from '@/app/actions/checkout';
+import { unwrap } from '@/lib/action-result';
 import { useCart } from '@/context/cart-context';
 import { useUser } from '@/firebase';
 import { naira } from '@/lib/materials';
@@ -24,7 +25,7 @@ function Result() {
     if (!user) return;
     setView({ status: 'checking' });
     try {
-      const result = await confirmCheckoutAction({ idToken: await user.getIdToken(), txnRef: reference });
+      const result = unwrap(await confirmCheckoutAction({ idToken: await user.getIdToken(), txnRef: reference }));
       if (result.status === 'paid') clearCart();
       setView(result);
     } catch (error) {

@@ -166,7 +166,7 @@ export default function EditListingPage() {
         wasteType: typeLabel,
         condition: form.condition,
         quantityKg: Number(quantity),
-      });
+      }, (await user?.getIdToken()) ?? '');
       set('description', result.description);
     } catch {
       toast({ variant: 'destructive', title: 'AI error', description: 'Could not write a description.' });
@@ -190,7 +190,7 @@ export default function EditListingPage() {
           qualityGrade: form.qualityGrade,
           locationAddress: form.address,
           description: form.description,
-        }),
+        }, (await user?.getIdToken()) ?? ''),
       );
     } catch {
       toast({ variant: 'destructive', title: 'AI error', description: 'Could not get a price suggestion.' });
