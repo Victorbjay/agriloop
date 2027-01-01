@@ -67,7 +67,6 @@ AgriLoop turns agricultural waste into economic opportunity while promoting sust
 - Payment success is decided by a server-side Paystack verification, with the amount and currency checked against the server's own total. The webhook (`/api/webhooks/paystack`) is signature-checked and makes the orders even if the buyer closes the tab.
 - Stock is taken when payment is confirmed. Anything that sold out meanwhile, and any cancelled order, is refunded.
 - Orders move through a fixed set of status changes, enforced in `firestore.rules`.
-- A critique and rebuild plan is in [docs/CRITIQUE.md](docs/CRITIQUE.md).
 
 ### One-time migration of existing users
 Accounts created before the private-profile change still have contact details and NINs in their public document. Back up Firestore, deploy the new app and `firestore.rules`, then preview and apply:
