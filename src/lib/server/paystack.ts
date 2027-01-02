@@ -13,10 +13,13 @@ const API = stub ?? 'https://api.paystack.co';
 const CHECKOUT_PREFIX = stub ? `${stub}/pay/` : 'https://checkout.paystack.com/';
 
 function secretKey(): string {
-  const key = requireEnv('PAYSTACK_SECRET_KEY');
+  // Pasted values often carry spaces or quotes.
+  const key = requireEnv('PAYSTACK_SECRET_KEY').trim().replace(/^["']|["']$/g, '');
   if (key.startsWith('sk_test_')) return key;
   if (key.startsWith('sk_live_') && process.env.PAYSTACK_ALLOW_LIVE === 'true') return key;
-  throw new Error('PAYSTACK_SECRET_KEY must be a test key, or set PAYSTACK_ALLOW_LIVE=true for live payments.');
+  // Name the kind of value found, never the value.
+  const found = key.startsWith('pk_') ? 'a public key' : key.startsWith('sk_live_') ? 'a live key' : 'something else';
+  throw new Error(`PAYSTACK_SECRET_KEY must be the test secret key (sk_test_...), but it holds ${found}.`);
 }
 
 async function call<T>(path: string, body?: object): Promise<T> {
