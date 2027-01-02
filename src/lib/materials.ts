@@ -37,7 +37,12 @@ export const materialById = (id: string): Material => MATERIALS.find((m) => m.id
 export const textureFor = (wasteType: string): MaterialId =>
   MATERIALS.find((m) => m.id === wasteType)?.id ?? 'sawdust';
 
-export const naira = (n: number) => `₦${n.toLocaleString('en-NG', { maximumFractionDigits: 2 })}`;
+// Older records can lack a number; showing that beats crashing the page.
+export const naira = (n: number) =>
+  Number.isFinite(Number(n)) ? `₦${Number(n).toLocaleString('en-NG', { maximumFractionDigits: 2 })}` : 'price not given';
 
-export const weight = (kg: number) =>
-  kg >= 1000 ? `${(kg / 1000).toLocaleString('en-NG', { maximumFractionDigits: 1 })} t` : `${kg.toLocaleString('en-NG')} kg`;
+export const weight = (kg: number) => {
+  const n = Number(kg);
+  if (!Number.isFinite(n)) return 'weight not given';
+  return n >= 1000 ? `${(n / 1000).toLocaleString('en-NG', { maximumFractionDigits: 1 })} t` : `${n.toLocaleString('en-NG')} kg`;
+};
