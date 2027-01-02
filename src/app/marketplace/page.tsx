@@ -40,6 +40,8 @@ export default function MarketplacePage() {
     const search = searchQuery.trim().toLowerCase();
 
     return listings
+      // A listing without a price or quantity cannot be bought.
+      .filter((l) => Number(l.pricePerKg) > 0 && Number(l.quantityKg) > 0)
       .filter((l) => {
         const matchesSearch = !search ||
           [l.wasteTypeLabel, l.locationAddress, l.description, l.sellerName]
