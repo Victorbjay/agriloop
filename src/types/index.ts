@@ -3,24 +3,30 @@ import { Timestamp } from 'firebase/firestore';
 
 export type UserRole = 'seller' | 'buyer';
 
+/** Public profile: readable by anyone. Verification fields are written only by the server. */
 export interface UserProfile {
   id: string;
-  email: string;
   role: UserRole;
   firstName: string;
   lastName: string;
-  phone: string;
   businessName?: string;
   rcNumber?: string;
-  nin: string;
   ninVerified: boolean;
   cacVerified: boolean;
   verificationStatus: 'pending' | 'verified' | 'failed';
   verifiedAt?: string;
+  badge: 'none' | 'bronze' | 'silver' | 'gold';
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Private profile at users/{uid}/private/profile: readable only by its owner. */
+export interface UserPrivateProfile {
+  email: string;
+  phone: string;
   address: string;
   latitude: number;
   longitude: number;
-  badge: 'none' | 'bronze' | 'silver' | 'gold';
   createdAt: string;
   updatedAt: string;
 }
@@ -85,7 +91,7 @@ export interface Order {
   totalAmount: number;
   deliveryMethod: 'self_pickup' | 'request_delivery';
   status: OrderStatus;
-  interswitchRef: string;
+  paymentRef: string;
   transactionRef: string;
   paymentPaidAt: string;
   paymentVerifiedAt: string;

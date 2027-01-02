@@ -6,10 +6,16 @@
     "dev": "next dev --turbopack -p 9002",
     "genkit:dev": "genkit start -- tsx src/ai/dev.ts",
     "genkit:watch": "genkit start -- tsx --watch src/ai/dev.ts",
-    "build": "NODE_ENV=production next build",
+    "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "e2e:dev": "node scripts/e2e-dev.mjs",
+    "ops:report": "node scripts/ops-report.mjs",
+    "migrate:profiles": "node scripts/migrate-private-profiles.mjs",
+    "test:payments": "firebase emulators:exec --only firestore --project agriloop-payments-test \"vitest run\"",
+    "test:migration": "firebase emulators:exec --only firestore --project agriloop-migration-test \"node --test tests/migrate-private-profiles.test.mjs\"",
+    "test:rules": "firebase emulators:exec --only firestore --project agriloop-rules-test \"node --test tests/firestore.rules.test.mjs\""
   },
   "dependencies": {
     "@genkit-ai/google-genai": "^1.28.0",
@@ -41,6 +47,7 @@
     "dotenv": "^16.5.0",
     "embla-carousel-react": "^8.6.0",
     "firebase": "^11.9.1",
+    "firebase-admin": "^13.10.0",
     "genkit": "^1.28.0",
     "leaflet": "^1.9.4",
     "lucide-react": "^0.475.0",
@@ -52,18 +59,28 @@
     "react-hook-form": "^7.54.2",
     "react-leaflet": "^4.2.1",
     "recharts": "^2.15.1",
+    "server-only": "^0.0.1",
     "tailwind-merge": "^3.0.1",
     "tailwindcss-animate": "^1.0.7",
     "zod": "^3.24.2"
   },
+  "overrides": {
+    "zod-to-json-schema": "3.24.6"
+  },
   "devDependencies": {
+    "@eslint/eslintrc": "^3.3.7",
+    "@firebase/rules-unit-testing": "^4.0.1",
     "@types/leaflet": "^1.9.21",
     "@types/node": "^20",
     "@types/react": "^19.2.1",
     "@types/react-dom": "^19.2.1",
+    "eslint": "^9.39.5",
+    "eslint-config-next": "^15.5.9",
+    "firebase-tools": "^13.35.1",
     "genkit-cli": "^1.28.0",
     "postcss": "^8",
     "tailwindcss": "^3.4.1",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vitest": "^3.2.7"
   }
 }

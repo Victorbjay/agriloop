@@ -4,47 +4,28 @@
 
 @layer base {
   :root {
-    --background: 145 15% 95%; /* #ecf8ef */
-    --foreground: 145 50% 10%;
+    --background: 72 24% 96%; /* cassava white #f6f7f2 */
+    --foreground: 144 27% 11%; /* ink #14231a */
     --card: 0 0% 100%;
-    --card-foreground: 145 50% 10%;
+    --card-foreground: 144 27% 11%;
     --popover: 0 0% 100%;
-    --popover-foreground: 145 50% 10%;
-    --primary: 145 75% 36%; /* #16a34a */
-    --primary-foreground: 145 15% 98%;
-    --secondary: 145 20% 90%;
-    --secondary-foreground: 145 75% 36%;
-    --muted: 145 10% 90%;
-    --muted-foreground: 145 15% 40%;
-    --accent: 39 93% 50%; /* #f59e0b */
-    --accent-foreground: 0 0% 100%;
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 0 0% 98%;
-    --border: 145 20% 85%;
-    --input: 145 20% 85%;
-    --ring: 145 75% 36%;
-    --radius: 0.75rem;
-  }
-  .dark {
-    --background: 145 30% 5%;
-    --foreground: 145 10% 95%;
-    --card: 145 30% 7%;
-    --card-foreground: 145 10% 95%;
-    --popover: 145 30% 7%;
-    --popover-foreground: 145 10% 95%;
-    --primary: 145 75% 45%;
-    --primary-foreground: 145 10% 5%;
-    --secondary: 145 20% 15%;
-    --secondary-foreground: 145 75% 45%;
-    --muted: 145 20% 15%;
-    --muted-foreground: 145 10% 65%;
-    --accent: 39 93% 50%;
-    --accent-foreground: 0 0% 100%;
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 145 10% 95%;
-    --border: 145 20% 20%;
-    --input: 145 20% 20%;
-    --ring: 145 75% 45%;
+    --popover-foreground: 144 27% 11%;
+    --primary: 153 69% 23%; /* palm green #12633f */
+    --primary-foreground: 72 24% 96%;
+    --secondary: 88 20% 90%;
+    --secondary-foreground: 153 69% 23%;
+    --muted: 88 16% 91%;
+    --muted-foreground: 144 10% 36%;
+    --accent: 39 89% 50%; /* amber #f2a30f */
+    --accent-foreground: 144 27% 11%;
+    --destructive: 4 66% 42%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 93 14% 84%;
+    --input: 93 14% 70%;
+    --ring: 153 69% 23%;
+    --ink: 144 27% 11%;
+    --paper: 72 24% 96%;
+    --radius: 0.5rem;
   }
 }
 
@@ -55,4 +36,44 @@
   body {
     @apply bg-background text-foreground font-body;
   }
+  h1,
+  h2,
+  h3 {
+    @apply font-headline;
+    text-wrap: balance;
+  }
+  :focus-visible {
+    outline: 3px solid hsl(var(--accent));
+    outline-offset: 2px;
+  }
+  :where(input[type='range']) {
+    accent-color: hsl(var(--primary));
+  }
+}
+
+@layer components {
+  .btn {
+    @apply inline-flex items-center justify-center rounded-lg bg-primary px-5 py-3 font-semibold text-primary-foreground hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-quiet {
+    @apply inline-flex items-center justify-center rounded-lg border border-input px-5 py-3 font-semibold hover:bg-muted;
+  }
+  .field {
+    @apply w-full rounded-lg border border-input bg-card px-3 py-2.5;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+/* One moment of movement: a new material lands on the ground. */
+@keyframes heap-drop {
+  from { opacity: 0; transform: translateY(-36px); }
+}
+.heap-drop {
+  animation: heap-drop 0.45s cubic-bezier(0.3, 0.7, 0.4, 1);
 }

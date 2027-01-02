@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "agriloop-e2e",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "e2e:dev"],
+      "port": 9002
+    }
+  ]
+}
